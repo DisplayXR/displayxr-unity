@@ -13,6 +13,7 @@ namespace DisplayXR
     /// determine the frustum. Eyes move around the display based on tracking.
     /// </summary>
     [AddComponentMenu("DisplayXR/Display-Centric Rig")]
+    [Icon("Packages/com.displayxr.unity/Editor/Icons/DisplayXR.png")]
     [DisallowMultipleComponent]
     [RequireComponent(typeof(Camera))]
     public class DisplayXRDisplay : MonoBehaviour

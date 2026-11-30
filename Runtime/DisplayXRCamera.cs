@@ -32,6 +32,7 @@ namespace DisplayXR
     /// </para>
     /// </summary>
     [AddComponentMenu("DisplayXR/Camera-Centric Rig")]
+    [Icon("Packages/com.displayxr.unity/Editor/Icons/DisplayXR.png")]
     [DisallowMultipleComponent]
     [RequireComponent(typeof(Camera))]
     public class DisplayXRCamera : MonoBehaviour
