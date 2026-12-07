@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Camera-centric rig: drag the convergence plane in the Scene view.** With a `DisplayXRCamera` selected, an arrow handle sits at the centre of the convergence (zero-parallax) plane; drag it along the camera's forward axis to set the convergence distance. It writes the same serialized `invConvergenceDistance` as the inspector, with undo and prefab overrides, and works in Edit and Play Mode (in Play Mode with `DisplayXRAutoConvergence`, a drag becomes the new authored value, as an inspector edit does). The drag stops at 0.1 (the slider's limit) instead of flipping to parallel. A parallel rig shows the handle on its 2 m preview plane; dragging it sets a finite distance, and typing "infinity" in the inspector returns to parallel.
+
 ### Fixed
 - **DefaultInputController sample: the keyboard stayed dead for the whole run when the app lost focus while it was loading (DisplayXR/displayxr-runtime#2800).** With Run In Background on, the Input System's default `ResetAndDisableNonBackgroundDevices` disables the devices that cannot run in the background, the keyboard among them, when the app loses focus, for example when the user clicks another window in the first seconds or another window pops up. `Start()` then switches to `IgnoreFocus`, and under `IgnoreFocus` the Input System never re-enables them when focus comes back (`InputManager.OnFocusChanged` returns before its re-enable step). `Start()` now re-enables a disabled keyboard, mouse or touchscreen right after the switch. Apps that copied the sample need the same change.
 
