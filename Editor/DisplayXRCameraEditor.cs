@@ -140,6 +140,58 @@ namespace DisplayXR.Editor
             serializedObject.ApplyModifiedProperties();
         }
 
+        // ------------------------------------------------------------------------------
+        // Scene view convergence handle
+        // ------------------------------------------------------------------------------
+
+        // Matches DisplayXRCamera.DrawGizmosImpl: below this the rig is parallel and its
+        // gizmo draws a preview plane at PARALLEL_PREVIEW_DISTANCE.
+        const float PARALLEL_THRESHOLD = 0.001f;
+        const float PARALLEL_PREVIEW_DISTANCE = 2f;
+        // Same ceiling as the inv. convergence slider ([Range(0, 10)]) -> nearest plane 0.1.
+        const float MAX_INVERSE = 10f;
+        const float MIN_DISTANCE = 1f / MAX_INVERSE;
+
+        static readonly Color s_HandleColor = new Color(1f, 0.6f, 0.2f, 1f);         // gizmo orange
+        static readonly Color s_ParallelHandleColor = new Color(0.7f, 0.4f, 1f, 1f); // gizmo purple
+
+        /// <summary>
+        /// Drag handle on the convergence (zero-parallax) plane: slide it along the camera's
+        /// forward axis in the Scene view to set the convergence distance. Writes the same
+        /// serialized <c>invConvergenceDistance</c> as the inspector, with undo. Distances are
+        /// in the rig's local units, like the gizmo, so a scaled rig behaves the same.
+        /// </summary>
+        void OnSceneGUI()
+        {
+            var rig = target as DisplayXRCamera;
+            if (rig == null) return;
+
+            Transform t = rig.transform;
+            float inv = rig.invConvergenceDistance;
+            bool parallel = inv < PARALLEL_THRESHOLD;
+            float localDist = parallel ? PARALLEL_PREVIEW_DISTANCE : 1f / inv;
+
+            Vector3 planeCenter = t.TransformPoint(new Vector3(0f, 0f, localDist));
+            float handleSize = HandleUtility.GetHandleSize(planeCenter);
+
+            using (new Handles.DrawingScope(parallel ? s_ParallelHandleColor : s_HandleColor))
+            {
+                EditorGUI.BeginChangeCheck();
+                Vector3 moved = Handles.Slider(planeCenter, t.forward, handleSize,
+                    Handles.ArrowHandleCap, -1f);
+                if (EditorGUI.EndChangeCheck())
+                {
+                    // Never let a drag through (or behind) the camera flip the rig to
+                    // parallel: clamp to the nearest plane the slider allows instead.
+                    float d = Mathf.Max(t.InverseTransformPoint(moved).z, MIN_DISTANCE);
+                    Undo.RecordObject(rig, "Change Convergence Distance");
+                    rig.invConvergenceDistance =
+                        DisplayXRAutoConvergenceMath.InverseFromDistance(d, MAX_INVERSE);
+                    PrefabUtility.RecordPrefabInstancePropertyModifications(rig);
+                }
+            }
+        }
+
         private void DrawDisplayInfoBox()
         {
             if (!DisplayXREditorStatus.TryGetDisplayInfo(out var info, out var source))
