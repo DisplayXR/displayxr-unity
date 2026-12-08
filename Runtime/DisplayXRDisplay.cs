@@ -376,26 +376,32 @@ namespace DisplayXR
         // Gating: selection-driven in plain Edit Mode (every rig with DisplayXR >
         // Gizmos > Always Show Rig Gizmos); active-rig-only when
         // a DisplayXR session is alive (preview window running, or Play Mode
-        // with the XR loader). The two are mutually exclusive — exactly one
-        // entry point draws per frame.
+        // with the XR loader). Each part of the gizmo is drawn by exactly one
+        // entry point per frame.
         void OnDrawGizmos()
         {
             var cam = m_Camera != null ? m_Camera : GetComponent<Camera>();
             if (!DisplayXRGizmoHelpers.ShouldDrawRigGizmo(cam)) return;
-            DrawGizmosImpl();
+            // Gizmos drawn here are pickable in the Scene view. In Edit Mode (Always Show
+            // Rig Gizmos) skip the filled plane, or a click on content at or behind it
+            // would select the rig; OnDrawGizmosSelected adds the fill when selected.
+            DrawGizmosImpl(drawFill: DisplayXRGizmoHelpers.IsSessionActive(), drawOutline: true);
         }
 
         void OnDrawGizmosSelected()
         {
-            if (!DisplayXRGizmoHelpers.ShouldDrawSelectedRigGizmo()) return;
-            DrawGizmosImpl();
+            if (DisplayXRGizmoHelpers.IsSessionActive()) return;
+            // With Always Show Rig Gizmos on, OnDrawGizmos already drew the outline.
+            DrawGizmosImpl(drawFill: true, drawOutline: !DisplayXRGizmoHelpers.AlwaysShowRigGizmos);
         }
 
         // Cached per-rig scratch buffer for N-view eye positions; reused
         // each gizmo callback to avoid per-frame allocations.
         Vector3[] m_GizmoEyes;
 
-        void DrawGizmosImpl()
+        /// <param name="drawFill">The filled plane (DrawCube).</param>
+        /// <param name="drawOutline">Everything else: plane outline, frustums, eyes, comfort volume.</param>
+        void DrawGizmosImpl(bool drawFill, bool drawOutline)
         {
             DisplayXRDisplayInfo info = DisplayXRGizmoHelpers.ReadDisplayInfoFromNative();
 
@@ -417,11 +423,18 @@ namespace DisplayXR
             // Light-blue virtual display volume (preserves the pre-#111
             // OnDrawGizmosSelected aesthetic).
             Gizmos.matrix = transform.localToWorldMatrix;
-            Gizmos.color = new Color(0.2f, 0.8f, 1.0f, 0.3f);
-            Gizmos.DrawCube(Vector3.zero, new Vector3(w, h, 0.002f));
-            Gizmos.color = new Color(0.2f, 0.8f, 1.0f, 0.8f);
-            Gizmos.DrawWireCube(Vector3.zero, new Vector3(w, h, 0.002f));
+            if (drawFill)
+            {
+                Gizmos.color = new Color(0.2f, 0.8f, 1.0f, 0.3f);
+                Gizmos.DrawCube(Vector3.zero, new Vector3(w, h, 0.002f));
+            }
+            if (drawOutline)
+            {
+                Gizmos.color = new Color(0.2f, 0.8f, 1.0f, 0.8f);
+                Gizmos.DrawWireCube(Vector3.zero, new Vector3(w, h, 0.002f));
+            }
             Gizmos.matrix = Matrix4x4.identity;
+            if (!drawOutline) return;
 
             // Comfort volume (#461): where content reaches the front / behind disparity
             // cap either side of the virtual display. Approximate, authoring aid only.

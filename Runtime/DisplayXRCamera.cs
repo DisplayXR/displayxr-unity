@@ -380,19 +380,25 @@ namespace DisplayXR
         {
             var cam = m_Camera != null ? m_Camera : GetComponent<Camera>();
             if (!DisplayXRGizmoHelpers.ShouldDrawRigGizmo(cam)) return;
-            DrawGizmosImpl();
+            // Gizmos drawn here are pickable in the Scene view. In Edit Mode (Always Show
+            // Rig Gizmos) skip the filled plane, or a click on content at or behind it
+            // would select the rig; OnDrawGizmosSelected adds the fill when selected.
+            DrawGizmosImpl(drawFill: DisplayXRGizmoHelpers.IsSessionActive(), drawOutline: true);
         }
 
         void OnDrawGizmosSelected()
         {
-            if (!DisplayXRGizmoHelpers.ShouldDrawSelectedRigGizmo()) return;
-            DrawGizmosImpl();
+            if (DisplayXRGizmoHelpers.IsSessionActive()) return;
+            // With Always Show Rig Gizmos on, OnDrawGizmos already drew the outline.
+            DrawGizmosImpl(drawFill: true, drawOutline: !DisplayXRGizmoHelpers.AlwaysShowRigGizmos);
         }
 
         // Cached per-rig scratch buffer for N-view eye positions.
         Vector3[] m_GizmoEyes;
 
-        void DrawGizmosImpl()
+        /// <param name="drawFill">The filled plane (DrawCube).</param>
+        /// <param name="drawOutline">Everything else: plane outline, frustums, eyes, comfort volume.</param>
+        void DrawGizmosImpl(bool drawFill, bool drawOutline)
         {
             DisplayXRDisplayInfo info = DisplayXRGizmoHelpers.ReadDisplayInfoFromNative();
 
@@ -433,11 +439,18 @@ namespace DisplayXR
             Vector3 center = new Vector3(0, 0, convergenceDist);
             Vector3 size = new Vector3(w, h, 0.002f);
             Gizmos.matrix = transform.localToWorldMatrix;
-            Gizmos.color = volFill;
-            Gizmos.DrawCube(center, size);
-            Gizmos.color = volWire;
-            Gizmos.DrawWireCube(center, size);
+            if (drawFill)
+            {
+                Gizmos.color = volFill;
+                Gizmos.DrawCube(center, size);
+            }
+            if (drawOutline)
+            {
+                Gizmos.color = volWire;
+                Gizmos.DrawWireCube(center, size);
+            }
             Gizmos.matrix = Matrix4x4.identity;
+            if (!drawOutline) return;
 
             // Comfort volume (#461): where content reaches the front / behind disparity
             // cap either side of the convergence plane. Approximate, authoring aid only.

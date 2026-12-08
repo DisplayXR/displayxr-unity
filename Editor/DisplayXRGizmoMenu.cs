@@ -26,4 +26,26 @@ namespace DisplayXR.Editor
             return true;
         }
     }
+
+    /// <summary>DisplayXR > Gizmos > Comfort Volume: show the front / behind comfort limits
+    /// with EVERY rig's gizmo (editor preference, off by default). A rig that carries a
+    /// DisplayXRAutoConvergence shows them regardless.</summary>
+    static class DisplayXRComfortVolumeMenu
+    {
+        const string kMenu = "DisplayXR/Gizmos/Comfort Volume";
+
+        [MenuItem(kMenu)]
+        static void Toggle()
+        {
+            DisplayXRGizmoHelpers.ShowComfortVolume = !DisplayXRGizmoHelpers.ShowComfortVolume;
+            SceneView.RepaintAll();
+        }
+
+        [MenuItem(kMenu, validate = true)]
+        static bool Validate()
+        {
+            Menu.SetChecked(kMenu, DisplayXRGizmoHelpers.ShowComfortVolume);
+            return true;
+        }
+    }
 }

@@ -66,13 +66,6 @@ namespace DisplayXR
             return AlwaysShowRigGizmos;
         }
 
-        /// <summary>For a rig's OnDrawGizmosSelected: only in Edit Mode, and only when
-        /// OnDrawGizmos is not already drawing it, so exactly one entry point draws.</summary>
-        public static bool ShouldDrawSelectedRigGizmo()
-        {
-            return !IsSessionActive() && !AlwaysShowRigGizmos;
-        }
-
         // -----------------------------------------------------------------
         // Data source
         // -----------------------------------------------------------------
