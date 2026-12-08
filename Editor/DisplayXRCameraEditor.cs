@@ -144,10 +144,6 @@ namespace DisplayXR.Editor
         // Scene view convergence handle
         // ------------------------------------------------------------------------------
 
-        // Matches DisplayXRCamera.DrawGizmosImpl: below this the rig is parallel and its
-        // gizmo draws a preview plane at PARALLEL_PREVIEW_DISTANCE.
-        const float PARALLEL_THRESHOLD = 0.001f;
-        const float PARALLEL_PREVIEW_DISTANCE = 2f;
         // Same ceiling as the inv. convergence slider ([Range(0, 10)]) -> nearest plane 0.1.
         const float MAX_INVERSE = 10f;
         const float MIN_DISTANCE = 1f / MAX_INVERSE;
@@ -168,8 +164,8 @@ namespace DisplayXR.Editor
 
             Transform t = rig.transform;
             float inv = rig.invConvergenceDistance;
-            bool parallel = inv < PARALLEL_THRESHOLD;
-            float localDist = parallel ? PARALLEL_PREVIEW_DISTANCE : 1f / inv;
+            bool parallel = inv < DisplayXRGizmoHelpers.PARALLEL_INV_THRESHOLD;
+            float localDist = parallel ? DisplayXRGizmoHelpers.PARALLEL_PREVIEW_DISTANCE : 1f / inv;
 
             Vector3 planeCenter = t.TransformPoint(new Vector3(0f, 0f, localDist));
             float handleSize = HandleUtility.GetHandleSize(planeCenter);

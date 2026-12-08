@@ -21,6 +21,12 @@ namespace DisplayXR
         public const float NOMINAL_IPD_METERS = 0.063f;
         public const float NOMINAL_VIEWER_Z_FALLBACK = 0.5f;
 
+        // Camera-centric convergence plane. Below PARALLEL_INV_THRESHOLD the rig is
+        // parallel (no finite convergence), and its gizmo and Scene view handle use a
+        // preview plane at PARALLEL_PREVIEW_DISTANCE (rig-local units) instead.
+        public const float PARALLEL_INV_THRESHOLD = 0.001f;
+        public const float PARALLEL_PREVIEW_DISTANCE = 2f;
+
         // -----------------------------------------------------------------
         // Session detection (selection-driven in Edit Mode; active-rig-only
         // when a DisplayXR session is alive)

@@ -413,8 +413,10 @@ namespace DisplayXR
             // Convergence plane: at 1/invd when finite, else a 2 m preview
             // plane so the parallel-projection case still gives the user
             // something to anchor on.
-            bool parallel = invConvergenceDistance < 0.001f;
-            float convergenceDist = parallel ? 2f : (1f / invConvergenceDistance);
+            bool parallel = invConvergenceDistance < DisplayXRGizmoHelpers.PARALLEL_INV_THRESHOLD;
+            float convergenceDist = parallel
+                ? DisplayXRGizmoHelpers.PARALLEL_PREVIEW_DISTANCE
+                : (1f / invConvergenceDistance);
             float halfH = convergenceDist * Mathf.Tan(fovDeg * 0.5f * Mathf.Deg2Rad);
             float h = halfH * 2f;
             float w = h * aspect;
