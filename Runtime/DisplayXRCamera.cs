@@ -373,19 +373,19 @@ namespace DisplayXR
         }
 
 #if UNITY_EDITOR
-        // Selection-driven in plain Edit Mode; active-rig-only when a
-        // DisplayXR session is alive (preview window, or Play Mode XR loader).
+        // Selection-driven in plain Edit Mode (every rig with DisplayXR > Gizmos >
+        // Always Show Rig Gizmos); active-rig-only when a DisplayXR session is
+        // alive (preview window, or Play Mode XR loader).
         void OnDrawGizmos()
         {
-            if (!DisplayXRGizmoHelpers.IsSessionActive()) return;
             var cam = m_Camera != null ? m_Camera : GetComponent<Camera>();
-            if (cam == null || DisplayXRRigManager.ActiveCamera != cam) return;
+            if (!DisplayXRGizmoHelpers.ShouldDrawRigGizmo(cam)) return;
             DrawGizmosImpl();
         }
 
         void OnDrawGizmosSelected()
         {
-            if (DisplayXRGizmoHelpers.IsSessionActive()) return;
+            if (!DisplayXRGizmoHelpers.ShouldDrawSelectedRigGizmo()) return;
             DrawGizmosImpl();
         }
 

@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Gizmos: keep the rig frustum visible when the rig is not selected.** New menu toggle **DisplayXR > Gizmos > Always Show Rig Gizmos** (editor preference, off by default): in Edit Mode every `DisplayXRCamera` / `DisplayXRDisplay` draws its frustum and convergence gizmo whether or not it is selected. With a DisplayXR session alive (Play Mode or the editor preview) nothing changes: the active rig draws and the others do not.
+
 ## [2.39.0] - 2026-12-07
 
 ### Added

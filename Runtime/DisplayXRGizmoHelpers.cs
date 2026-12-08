@@ -34,6 +34,45 @@ namespace DisplayXR
             return Application.isPlaying;
         }
 
+        const string kAlwaysShowPref = "DisplayXR.Gizmos.AlwaysShow";
+        static int s_AlwaysShow = -1;
+
+        /// <summary>Draw every rig's frustum / convergence gizmo in Edit Mode even when the
+        /// rig is not selected (editor preference, OFF by default; menu DisplayXR > Gizmos >
+        /// Always Show Rig Gizmos). With a session alive the active rig always draws and the
+        /// others never do, whatever this says.</summary>
+        public static bool AlwaysShowRigGizmos
+        {
+            get
+            {
+                if (s_AlwaysShow < 0)
+                    s_AlwaysShow = UnityEditor.EditorPrefs.GetBool(kAlwaysShowPref, false) ? 1 : 0;
+                return s_AlwaysShow != 0;
+            }
+            set
+            {
+                s_AlwaysShow = value ? 1 : 0;
+                UnityEditor.EditorPrefs.SetBool(kAlwaysShowPref, value);
+            }
+        }
+
+        /// <summary>For a rig's OnDrawGizmos (called whether or not it is selected): the
+        /// active rig while a session is alive, or every rig in Edit Mode when
+        /// <see cref="AlwaysShowRigGizmos"/> is on.</summary>
+        public static bool ShouldDrawRigGizmo(Camera cam)
+        {
+            if (IsSessionActive())
+                return cam != null && DisplayXRRigManager.ActiveCamera == cam;
+            return AlwaysShowRigGizmos;
+        }
+
+        /// <summary>For a rig's OnDrawGizmosSelected: only in Edit Mode, and only when
+        /// OnDrawGizmos is not already drawing it, so exactly one entry point draws.</summary>
+        public static bool ShouldDrawSelectedRigGizmo()
+        {
+            return !IsSessionActive() && !AlwaysShowRigGizmos;
+        }
+
         // -----------------------------------------------------------------
         // Data source
         // -----------------------------------------------------------------
