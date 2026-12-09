@@ -77,9 +77,10 @@ namespace DisplayXR.Editor
             EditorGUILayout.PropertyField(m_ScaleDepthWithConvergence,
                 new GUIContent("Scale Depth With Convergence",
                     "Grow the eye separation with the convergence distance, so depth looks the " +
-                    "same at any convergence distance (as DisplayXRDisplay and the Leia SDK). " +
+                    "same at any convergence distance, matching the physical display. " +
                     "Off: the eyes keep their physical ~63 mm spacing and depth fades as the " +
-                    "convergence plane moves away. No effect at infinite convergence. (#496)"));
+                    "convergence plane moves away. No effect at infinite convergence. With it on, " +
+                    "a far convergence looks down slightly, at the true viewing angle. (#496)"));
 
             var autoConv = ((DisplayXRCamera)target).GetComponent<DisplayXRAutoConvergence>();
             if (autoConv != null && autoConv.isActiveAndEnabled)

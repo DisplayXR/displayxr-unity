@@ -7094,34 +7094,26 @@ static float ps_display_rig_vh(void)
 //
 // Off (the default, and every rig pushed by an older C# side): 1.0, i.e. the eyes keep
 // their physical spacing in app world units. Stereo then fades as the convergence plane
-// moves away: on-glass disparity at infinity is ipd * H / (2 * d * tan(vfov/2)).
+// moves away. The camera rig's depth gain is f = metersToVirtual * invd * N
+// (XR_DXR_view_rig section 3, N = the display's nominal viewing distance), so with
+// metersToVirtual = 1 depth and head-motion parallax fall as 1/convergence.
 //
-// On: treat the convergence plane as a virtual display, exactly as the display-centric
-// rig treats virtualDisplayHeight. Its world height is 2 * d * tan(vfov/2) (the same
-// height ps_resolve_rear_budget_value uses), so meters->world is that over the physical
-// canvas height. On-glass disparity at infinity is then the viewer's own IPD at any
-// convergence distance, which is what the Leia SDK and DisplayXRDisplay do.
+// On: metersToVirtual = 1 / (invd * N), so f = 1 (the physical display's depth and
+// parallax) at any convergence distance. The same formula the Unreal plug-in and the
+// native demos use. Deliberately NOT the framing scale 2 tan(vfov/2) / (invd * canvas
+// height): the spec warns that it gives f = tan(vfov/2) / tan(canvas vfov/2), several
+// times too much depth for a wide camera on a small canvas.
 //
-// The canvas is the window the runtime frames Kooima into (published by the raw channel
-// each locate), else the physical panel. inv_convergence_distance has already been
-// divided by the rig's lossy scale on the C# side, so the result is in app world units.
-// Infinite convergence (invd == 0) has no plane to scale against and stays at 1.0.
+// inv_convergence_distance has already been divided by the rig's lossy scale on the
+// C# side, so the result is in app world units per metre. Infinite convergence
+// (invd == 0), or no display info yet, stays at 1.0.
 static float ps_camera_rig_m2v(void)
 {
 	if (!s_ps.camera_depth_scaling) return 1.0f;
 	const float invd = s_ps.inv_convergence_distance;
-	const float tan_half_vfov = s_ps.fov_override;
-	if (!(invd > 1e-4f) || !(tan_half_vfov > 0.0f)) return 1.0f;
-
-	float canvas_h = 0.0f;
-	const DisplayXRKooimaCanvas kc = displayxr_state_get_kooima_canvas();
-	if (kc.is_valid && kc.size_meters_h > 0.0f)
-		canvas_h = kc.size_meters_h;
-	else if (s_ps.display_info.is_valid && s_ps.display_info.height_m > 0.0f)
-		canvas_h = s_ps.display_info.height_m;
-	if (!(canvas_h > 0.0f)) return 1.0f;
-
-	return 2.0f * tan_half_vfov / (invd * canvas_h);
+	const float nominal_z = s_ps.display_info.is_valid ? s_ps.display_info.nominal_z : 0.0f;
+	if (!(invd > 1e-4f) || !(nominal_z > 0.0f)) return 1.0f;
+	return 1.0f / (invd * nominal_z);
 }
 
 /*

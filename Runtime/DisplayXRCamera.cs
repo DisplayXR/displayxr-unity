@@ -54,11 +54,13 @@ namespace DisplayXR
         [Range(0f, 10f)]
         public float invConvergenceDistance = 0f;
 
-        [Tooltip("Grow the eye separation with the convergence distance, so the convergence " +
-                 "plane behaves like a virtual display 2·d·tan(FOV/2) tall: the same depth at any " +
-                 "convergence distance, as DisplayXRDisplay and the Leia SDK give. Off: the eyes " +
-                 "keep their physical spacing (~63 mm) and depth fades as the convergence plane " +
-                 "moves away. No effect at infinite convergence (0).\n\n" +
+        [Tooltip("Keep depth constant as the convergence distance changes: the eye separation " +
+                 "grows with the convergence distance (metersToVirtual = 1 / (invConvergenceDistance " +
+                 "× nominal viewing distance)), so depth and head-motion parallax match the physical " +
+                 "display at any convergence distance. Off: the eyes keep their physical spacing " +
+                 "(~63 mm) and depth fades as the convergence plane moves away. No effect at " +
+                 "infinite convergence (0). With it on, a far convergence looks down slightly, at " +
+                 "the true viewing angle, because the nominal eye also sits higher above the camera.\n\n" +
                  "Rigs added in the Editor start with this on; rigs saved before it existed " +
                  "keep the old behaviour until you turn it on. A rig created from script with " +
                  "AddComponent in a built player starts OFF (Reset() only runs in the Editor), " +
@@ -389,18 +391,19 @@ namespace DisplayXR
 
         /// <summary>
         /// (#496) The eye scale (<c>XrCameraRigDXR.metersToVirtual</c>) the provider sends when
-        /// <see cref="scaleDepthWithConvergence"/> is on: the height of the camera's virtual screen
-        /// at the convergence plane, <c>2 · tan(vFOV/2) / invConvergenceDistance</c>, over the
-        /// physical canvas height. Mirrors <c>ps_camera_rig_m2v</c> in the native provider.
-        /// Returns 1 (physical eye spacing) at infinite convergence or with no canvas height.
+        /// <see cref="scaleDepthWithConvergence"/> is on: <c>1 / (invConvergenceDistance · N)</c>,
+        /// N being the display's nominal viewing distance in metres. The camera rig's depth gain
+        /// is <c>metersToVirtual · invConvergenceDistance · N</c> (XR_DXR_view_rig §3), so this
+        /// keeps it at 1, the physical display's depth, at any convergence distance. Mirrors
+        /// <c>ps_camera_rig_m2v</c> in the native provider. Returns 1 (physical eye spacing) at
+        /// infinite convergence or with no viewing distance.
         /// <paramref name="invConvergenceDistance"/> in rig units gives the scale in rig units.
         /// </summary>
-        public static float EyeScaleForConvergence(float invConvergenceDistance, float tanHalfVFov,
-                                                   float canvasHeightMeters)
+        public static float EyeScaleForConvergence(float invConvergenceDistance, float nominalViewerZMeters)
         {
-            if (!(invConvergenceDistance > 1e-4f) || !(tanHalfVFov > 0f) || !(canvasHeightMeters > 0f))
+            if (!(invConvergenceDistance > 1e-4f) || !(nominalViewerZMeters > 0f))
                 return 1f;
-            return 2f * tanHalfVFov / (invConvergenceDistance * canvasHeightMeters);
+            return 1f / (invConvergenceDistance * nominalViewerZMeters);
         }
 
 #if UNITY_EDITOR
@@ -488,7 +491,8 @@ namespace DisplayXR
             // (#496) The eye scale the provider sends, in rig units (the gizmo works in the
             // rig's local frame, so the rig's lossy scale is applied by TransformPoint).
             float eyeScale = (scaleDepthWithConvergence && !parallel)
-                ? EyeScaleForConvergence(invConvergenceDistance, Mathf.Tan(fovDeg * 0.5f * Mathf.Deg2Rad), winH_m)
+                ? EyeScaleForConvergence(invConvergenceDistance,
+                    info.isValid ? info.nominalViewerZ : DisplayXRGizmoHelpers.NOMINAL_VIEWER_Z_FALLBACK)
                 : 1f;
 
             // Comfort volume (#461): where content reaches the front / behind disparity
