@@ -61,11 +61,9 @@ namespace DisplayXR
                  "(~63 mm) and depth fades as the convergence plane moves away. No effect at " +
                  "infinite convergence (0). With it on, a far convergence looks down slightly, at " +
                  "the true viewing angle, because the nominal eye also sits higher above the camera.\n\n" +
-                 "Rigs added in the Editor start with this on; rigs saved before it existed " +
-                 "keep the old behaviour until you turn it on. A rig created from script with " +
-                 "AddComponent in a built player starts OFF (Reset() only runs in the Editor), " +
-                 "so set it explicitly there. (#496)")]
-        public bool scaleDepthWithConvergence = false;
+                 "On by default, including rigs saved before this option existed. Turn it off " +
+                 "to keep the old fading depth. (#496)")]
+        public bool scaleDepthWithConvergence = true;
 
         [Tooltip("Foreground-only render: clip each view at the convergence distance " +
                  "(1/invConvergenceDistance). Geometry past the convergence plane is " +
@@ -130,9 +128,6 @@ namespace DisplayXR
         void Reset()
         {
             CaptureAuthoredFovFromCamera();
-            // (#496) On for rigs added from now on. The field initializer stays false so a
-            // scene saved before the option existed deserializes with the old behaviour.
-            scaleDepthWithConvergence = true;
         }
 #endif
 
