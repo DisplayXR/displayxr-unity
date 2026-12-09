@@ -10,6 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - **Gizmos: keep the rig frustum visible when the rig is not selected.** New menu toggle **DisplayXR > Gizmos > Always Show Rig Gizmos** (editor preference, off by default): in Edit Mode every `DisplayXRCamera` / `DisplayXRDisplay` draws its frustum and convergence gizmo whether or not it is selected. An unselected rig draws its plane as an outline only, so clicking scene content at or behind the plane selects that content, not the rig; the filled plane appears once the rig is selected. With a DisplayXR session alive (Play Mode or the editor preview) nothing changes: the active rig draws and the others do not.
 
+### Fixed
+- **Red "d3d12: ID3D12Device is not created yet." console error on every Play in a D3D11 project.** To steer the runtime to the same GPU as Unity (Target GPU: Auto), the plug-in asked Unity for its D3D12 device before trying D3D11, without checking which API was running. On a D3D11 editor, which is the Windows default on Unity 6.0, Unity answered with that error from `DisplayXRGpuPreference.Apply`. It was harmless, and the D3D11 fallback found the adapter, but it looked like a failure. The plug-in now asks only for the device of the active graphics API.
+
 ## [2.39.0] - 2026-12-07
 
 ### Added
