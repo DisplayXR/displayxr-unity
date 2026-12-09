@@ -292,17 +292,6 @@ namespace DisplayXR
             m_Rig = GetComponent<DisplayXRCamera>();
             if (m_Rig == null) return false;
             if (m_Camera == null) m_Camera = GetComponent<Camera>();
-            if (m_Rig.scaleDepthWithConvergence && !m_WarnedDepthScaling)
-            {
-                // (#496) The disparity model below assumes the eye separation does not change
-                // with convergence. With depth scaling on it grows as the convergence moves
-                // away, so the comfort caps are only approximate. Not yet modelled.
-                m_WarnedDepthScaling = true;
-                Debug.LogWarning("[DisplayXR] DisplayXRAutoConvergence on '" + name + "' assumes a " +
-                    "fixed eye separation, but its DisplayXRCamera has Scale Depth With Convergence " +
-                    "on, so the comfort caps are approximate. Turn the option off on this rig for " +
-                    "exact caps (#496).", this);
-            }
             m_Work ??= new DisplayXRAutoConvergenceMath.Workspace(kMaxSamples);
             m_Q ??= new float[kMaxSamples];
             m_U ??= new float[kMaxSamples];
@@ -351,6 +340,20 @@ namespace DisplayXR
         }
 #endif
 
+        // (#496) The disparity model assumes the eye separation does not change with
+        // convergence. With the rig's depth scaling on it grows as the convergence moves
+        // away, so the comfort caps are only approximate. Not yet modelled. Checked every
+        // frame so turning the option on later still warns; the warning itself is one-shot.
+        void WarnIfDepthScaling()
+        {
+            if (m_WarnedDepthScaling || !m_Rig.scaleDepthWithConvergence) return;
+            m_WarnedDepthScaling = true;
+            Debug.LogWarning("[DisplayXR] DisplayXRAutoConvergence on '" + name + "' assumes a " +
+                "fixed eye separation, but its DisplayXRCamera has Scale Depth With Convergence " +
+                "on, so the comfort caps are approximate. Turn the option off on this rig for " +
+                "exact caps (#496).", this);
+        }
+
         void LateUpdate()
         {
             float now = Time.unscaledTime;
@@ -360,6 +363,7 @@ namespace DisplayXR
                 m_NextBindTime = now + 1f;
                 if (!TryBind()) return;
             }
+            WarnIfDepthScaling();
 
             // A value in the rig's field that is not the one we wrote was set by someone else
             // (the inspector, an app slider): it is the new authored value.

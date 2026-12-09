@@ -59,8 +59,10 @@ namespace DisplayXR
                  "convergence distance, as DisplayXRDisplay and the Leia SDK give. Off: the eyes " +
                  "keep their physical spacing (~63 mm) and depth fades as the convergence plane " +
                  "moves away. No effect at infinite convergence (0).\n\n" +
-                 "New rigs start with this on; rigs saved before it existed keep the old " +
-                 "behaviour until you turn it on. (#496)")]
+                 "Rigs added in the Editor start with this on; rigs saved before it existed " +
+                 "keep the old behaviour until you turn it on. A rig created from script with " +
+                 "AddComponent in a built player starts OFF (Reset() only runs in the Editor), " +
+                 "so set it explicitly there. (#496)")]
         public bool scaleDepthWithConvergence = false;
 
         [Tooltip("Foreground-only render: clip each view at the convergence distance " +
