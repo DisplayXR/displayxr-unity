@@ -72,6 +72,14 @@ namespace DisplayXR
         [MarshalAs(UnmanagedType.U1)]
         public bool clipAtDisplayPlane;
 
+        /// <summary>
+        /// Camera-centric mode only (#496): grow the eye separation with the convergence
+        /// distance (see <see cref="DisplayXRCamera.scaleDepthWithConvergence"/>). Sent to the
+        /// provider separately from the other tunables (dxr_prov_set_camera_depth_scaling).
+        /// </summary>
+        [MarshalAs(UnmanagedType.U1)]
+        public bool scaleDepthWithConvergence;
+
         /// <summary>Returns default tunables with all factors at 1.0 (natural).</summary>
         public static DisplayXRTunables Default => new DisplayXRTunables
         {
@@ -85,6 +93,7 @@ namespace DisplayXR
             farZ = 1000.0f,
             cameraCentricMode = false,
             clipAtDisplayPlane = false,
+            scaleDepthWithConvergence = false,
         };
     }
 }

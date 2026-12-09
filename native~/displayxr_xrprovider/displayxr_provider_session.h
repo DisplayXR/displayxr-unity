@@ -640,6 +640,15 @@ DISPLAYXR_EXPORT void dxr_prov_set_tunables(float ipd_factor, float parallax_fac
                            float inv_convergence_distance, float fov_override,
                            float near_z, float far_z, int camera_centric);
 
+/// Camera-centric rig only (#496). enabled=1 sends XrCameraRigDXR::metersToVirtual =
+/// 2 * tan(vFov/2) / (inv_convergence_distance * canvas height), so the eye
+/// separation grows with the convergence distance and on-glass disparity matches the
+/// display-centric rig (and the Leia SDK). enabled=0 (the default) sends 1.0: eyes
+/// keep their physical spacing and stereo fades as convergence moves away. A separate
+/// export, rather than a new dxr_prov_set_tunables argument, so a C# side and a
+/// binary from different releases still agree on that signature.
+DISPLAYXR_EXPORT void dxr_prov_set_camera_depth_scaling(int enabled);
+
 /// Set the rig pose (parent/scene transform). Coordinates are Unity world
 /// (left-hand, +Z forward); the native side converts to OpenXR (right-hand,
 /// -Z forward) — negate position Z, negate quaternion X/Y — matching the

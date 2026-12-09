@@ -3061,6 +3061,28 @@ namespace DisplayXR
         DisplayXRDisplay m_TunablesDisp;
         DisplayXRCamera  m_TunablesCamRig;
 
+        // (#496) Null until the first push; false once an older native binary turned out
+        // not to have the export, so the depth-scaling call is never retried.
+        static bool? s_HasDepthScalingExport;
+
+        static void PushCameraDepthScaling(bool enabled)
+        {
+            if (s_HasDepthScalingExport == false) return;
+            try
+            {
+                DisplayXRProviderNative.dxr_prov_set_camera_depth_scaling(enabled ? 1 : 0);
+                s_HasDepthScalingExport = true;
+            }
+            catch (System.EntryPointNotFoundException)
+            {
+                s_HasDepthScalingExport = false;
+                if (enabled)
+                    Debug.LogWarning("[DisplayXR] DisplayXRCamera.scaleDepthWithConvergence is on, but " +
+                                     "this native plug-in binary predates it, so depth keeps the physical " +
+                                     "eye spacing. Update the DisplayXR plug-in binaries (#496).");
+            }
+        }
+
         void PushActiveRigTunables()
         {
             if (DisplayXRRigManager.SplashActive) return;
@@ -3106,6 +3128,7 @@ namespace DisplayXR
                 t.ipdFactor, t.parallaxFactor, t.perspectiveFactor,
                 vdh, invConv, t.fovOverride, t.nearZ, t.farZ,
                 t.cameraCentricMode ? 1 : 0);
+            PushCameraDepthScaling(t.cameraCentricMode && t.scaleDepthWithConvergence);
 
             Vector3 p = cam.transform.position;
             Quaternion q = cam.transform.rotation;
