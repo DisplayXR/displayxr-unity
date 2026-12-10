@@ -383,7 +383,11 @@ world will actually install and check it. Both channels:
 V=$(mktemp -d); mkdir -p "$V/x"
 gh release download [VERSION] -R DisplayXR/displayxr-unity -p "com.displayxr.unity-[VERSION_NUMBER].tgz" -D "$V"
 tar xzf "$V/com.displayxr.unity-[VERSION_NUMBER].tgz" -C "$V/x"
-pwsh -NoProfile -Command "(Get-AuthenticodeSignature '$(cygpath -w "$V/x/com.displayxr.unity-[VERSION_NUMBER]/Runtime/Plugins/Windows/x64/displayxr_unity.dll")').Status"
+# The .tgz uses the npm layout (#452): its top folder is `package/`, not
+# `com.displayxr.unity-<ver>/`. Locate the DLL instead of hardcoding either name.
+VDLL=$(find "$V/x" -path '*/Runtime/Plugins/Windows/x64/displayxr_unity.dll' | head -1)
+[ -f "$VDLL" ] || echo "FAIL: displayxr_unity.dll not found in the .tgz"
+pwsh -NoProfile -Command "(Get-AuthenticodeSignature '$(cygpath -w "$VDLL")').Status"
 git cat-file -p "origin/upm:Runtime/Plugins/Windows/x64/displayxr_unity.dll" > "$V/upm.dll"
 pwsh -NoProfile -Command "(Get-AuthenticodeSignature '$(cygpath -w "$V/upm.dll")').Status"
 rm -rf "$V"
