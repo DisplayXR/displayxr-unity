@@ -685,6 +685,14 @@ namespace DisplayXR
             float nearZ, float farZ, int cameraCentric);
 
         /// <summary>
+        /// (#496) Camera-centric rig: 1 = the eye scale (XrCameraRigDXR.metersToVirtual)
+        /// follows the convergence distance, 0 = physical eye spacing (the default). Absent
+        /// from native binaries older than this option (EntryPointNotFoundException).
+        /// </summary>
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern void dxr_prov_set_camera_depth_scaling(int enabled);
+
+        /// <summary>
         /// Push the rig (scene/parent) pose in Unity world coords; the native side
         /// converts to OpenXR. enabled=0 reverts to identity.
         /// </summary>

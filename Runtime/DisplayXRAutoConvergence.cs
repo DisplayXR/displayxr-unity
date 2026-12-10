@@ -240,6 +240,7 @@ namespace DisplayXR
         DisplayXRCamera m_Rig;
         Camera m_Camera;
         bool m_WarnedNoRig;
+        bool m_WarnedDepthScaling;
         float m_NextBindTime;
 
         // The authored tunables, and what we last wrote (to tell our writes from anyone else's).
@@ -339,6 +340,20 @@ namespace DisplayXR
         }
 #endif
 
+        // (#496) The disparity model assumes the eye separation does not change with
+        // convergence. With the rig's depth scaling on it grows as the convergence moves
+        // away, so the comfort caps are only approximate. Not yet modelled. Checked every
+        // frame so turning the option on later still warns; the warning itself is one-shot.
+        void WarnIfDepthScaling()
+        {
+            if (m_WarnedDepthScaling || !m_Rig.scaleDepthWithConvergence) return;
+            m_WarnedDepthScaling = true;
+            Debug.LogWarning("[DisplayXR] DisplayXRAutoConvergence on '" + name + "' assumes a " +
+                "fixed eye separation, but its DisplayXRCamera has Scale Depth With Convergence " +
+                "on, so the comfort caps are approximate. Turn the option off on this rig for " +
+                "exact caps (#496).", this);
+        }
+
         void LateUpdate()
         {
             float now = Time.unscaledTime;
@@ -348,6 +363,7 @@ namespace DisplayXR
                 m_NextBindTime = now + 1f;
                 if (!TryBind()) return;
             }
+            WarnIfDepthScaling();
 
             // A value in the rig's field that is not the one we wrote was set by someone else
             // (the inspector, an app slider): it is the new authored value.

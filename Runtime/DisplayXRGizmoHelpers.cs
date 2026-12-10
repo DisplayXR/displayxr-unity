@@ -408,13 +408,18 @@ namespace DisplayXR
         /// camera3d_view.c which multiplies raw eye by scene scale before
         /// rotation — TransformPoint reproduces that on top of the IPD /
         /// parallax adjustments already applied by ApplyKooimaEyeFactorsN.
+        /// <paramref name="eyeScale"/> is the rig's metersToVirtual in rig units
+        /// (<see cref="DisplayXRCamera.EyeScaleForConvergence"/>; 1 = physical spacing),
+        /// applied to the displacement as camera3d_view.c applies m2v (#496).
         /// </summary>
         public static int GetCameraCentricEyesWorld(
             Transform rig,
             DisplayXRDisplayInfo info,
             float ipdFactor, float parallaxFactor,
-            Vector3[] worldEyesOut, out bool isLive)
+            Vector3[] worldEyesOut, out bool isLive,
+            float eyeScale = 1f)
         {
+            if (!(eyeScale > 0f)) eyeScale = 1f;
             int count = TryGetLiveRawEyes(worldEyesOut);
             isLive = count > 0;
             if (!isLive) count = FillNominalEyes(info, worldEyesOut);
@@ -432,7 +437,7 @@ namespace DisplayXR
 
             for (int i = 0; i < count; i++)
             {
-                Vector3 d = worldEyesOut[i] - headCenter;
+                Vector3 d = (worldEyesOut[i] - headCenter) * eyeScale;
                 worldEyesOut[i] = rig.TransformPoint(new Vector3(d.x, d.y, -d.z));
             }
             return count;

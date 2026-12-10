@@ -13,6 +13,7 @@ namespace DisplayXR.Editor
         private SerializedProperty m_IpdFactor;
         private SerializedProperty m_ParallaxFactor;
         private SerializedProperty m_InvConvergenceDistance;
+        private SerializedProperty m_ScaleDepthWithConvergence;
         private SerializedProperty m_AuthoredFov;
         private SerializedProperty m_PostProcessAntiAliasing;
         private SerializedProperty m_LogEyeTracking;
@@ -23,6 +24,7 @@ namespace DisplayXR.Editor
             m_IpdFactor = serializedObject.FindProperty("ipdFactor");
             m_ParallaxFactor = serializedObject.FindProperty("parallaxFactor");
             m_InvConvergenceDistance = serializedObject.FindProperty("invConvergenceDistance");
+            m_ScaleDepthWithConvergence = serializedObject.FindProperty("scaleDepthWithConvergence");
             m_AuthoredFov = serializedObject.FindProperty("m_AuthoredFov");
             m_PostProcessAntiAliasing = serializedObject.FindProperty("postProcessAntiAliasing");
             m_LogEyeTracking = serializedObject.FindProperty("logEyeTracking");
@@ -72,6 +74,14 @@ namespace DisplayXR.Editor
                 m_InvConvergenceDistance.floatValue = newInv;
             }
 
+            EditorGUILayout.PropertyField(m_ScaleDepthWithConvergence,
+                new GUIContent("Scale Depth With Convergence",
+                    "Grow the eye separation with the convergence distance, so depth looks the " +
+                    "same at any convergence distance, matching the physical display. " +
+                    "Off: the eyes keep their physical ~63 mm spacing and depth fades as the " +
+                    "convergence plane moves away. No effect at infinite convergence. With it on, " +
+                    "a far convergence looks down slightly, at the true viewing angle. (#496)"));
+
             var autoConv = ((DisplayXRCamera)target).GetComponent<DisplayXRAutoConvergence>();
             if (autoConv != null && autoConv.isActiveAndEnabled)
             {
@@ -120,6 +130,7 @@ namespace DisplayXR.Editor
                 m_IpdFactor.floatValue = 1.0f;
                 m_ParallaxFactor.floatValue = 1.0f;
                 m_InvConvergenceDistance.floatValue = 0f;
+                m_ScaleDepthWithConvergence.boolValue = true;
             }
 
             // Runtime info (from the display provider)

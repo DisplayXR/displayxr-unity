@@ -727,6 +727,7 @@ typedef struct ProviderSession {
 	float ipd_factor, parallax_factor, perspective_factor, virtual_display_height;
 	float inv_convergence_distance, fov_override, near_z, far_z;
 	int   camera_centric;
+	int   camera_depth_scaling; // #496: camera rig eye scale follows convergence (ps_camera_rig_m2v)
 	int   tunables_set;
 	XrPosef display_pose;
 	int     display_pose_set;
@@ -1359,6 +1360,9 @@ static void ps_hand_rig_reset(void);
 // The rig frame the controllers' action-space poses are re-expressed in
 // (displayxr_provider_input.h); defined after ps_hand_rig_record.
 static void ps_input_publish_rig(const void *rig_chain, float canvas_h_m);
+// XrCameraRigDXR::metersToVirtual for the camera-centric locates (#496); defined
+// after ps_display_rig_vh.
+static float ps_camera_rig_m2v(void);
 
 // --- Color-space-aware swapchain format (present-path sRGB gamma fix) ---------
 // A Linear-color-space Unity project renders LINEAR values; correct display needs a final
@@ -3958,7 +3962,7 @@ static void ps_locate_extra_zones(XrTime display_time)
 				camera_rig.parallaxFactor = s_ps.tunables_set ? s_ps.parallax_factor : 1.0f;
 				camera_rig.convergenceDiopters = s_ps.inv_convergence_distance;
 				camera_rig.verticalFov = 2.0f * atanf(s_ps.fov_override);
-				camera_rig.metersToVirtual = 1.0f;
+				camera_rig.metersToVirtual = ps_camera_rig_m2v(); // #496
 				li.next = &camera_rig;
 			} else {
 				float vdh = s_ps.display_info.is_valid && s_ps.display_info.height_m > 0.0f ? s_ps.display_info.height_m : 0.2f;
@@ -7086,6 +7090,32 @@ static float ps_display_rig_vh(void)
 	           ? s_ps.virtual_display_height : physical;
 }
 
+// The camera rig's eye scale, XrCameraRigDXR::metersToVirtual (#496).
+//
+// Off (the default, and every rig pushed by an older C# side): 1.0, i.e. the eyes keep
+// their physical spacing in app world units. Stereo then fades as the convergence plane
+// moves away. The camera rig's depth gain is f = metersToVirtual * invd * N
+// (XR_DXR_view_rig section 3, N = the display's nominal viewing distance), so with
+// metersToVirtual = 1 depth and head-motion parallax fall as 1/convergence.
+//
+// On: metersToVirtual = 1 / (invd * N), so f = 1 (the physical display's depth and
+// parallax) at any convergence distance. The same formula the Unreal plug-in and the
+// native demos use. Deliberately NOT the framing scale 2 tan(vfov/2) / (invd * canvas
+// height): the spec warns that it gives f = tan(vfov/2) / tan(canvas vfov/2), several
+// times too much depth for a wide camera on a small canvas.
+//
+// inv_convergence_distance has already been divided by the rig's lossy scale on the
+// C# side, so the result is in app world units per metre. Infinite convergence
+// (invd == 0), or no display info yet, stays at 1.0.
+static float ps_camera_rig_m2v(void)
+{
+	if (!s_ps.camera_depth_scaling) return 1.0f;
+	const float invd = s_ps.inv_convergence_distance;
+	const float nominal_z = s_ps.display_info.is_valid ? s_ps.display_info.nominal_z : 0.0f;
+	if (!(invd > 1e-4f) || !(nominal_z > 0.0f)) return 1.0f;
+	return 1.0f / (invd * nominal_z);
+}
+
 /*
  * Resolve this locate's budget into s_ps.rear_offset_world — the distance, in app
  * world units, that ps_compute_eye_clip adds behind each eye's display-plane far.
@@ -7276,7 +7306,7 @@ int dxr_prov_begin_frame(uint32_t *out_image_index, int *out_should_render)
 				camera_rig.parallaxFactor = s_ps.tunables_set ? s_ps.parallax_factor : 1.0f;
 				camera_rig.convergenceDiopters = s_ps.inv_convergence_distance;
 				camera_rig.verticalFov = 2.0f * atanf(s_ps.fov_override);
-				camera_rig.metersToVirtual = 1.0f; // spec v3: identity meters->world
+				camera_rig.metersToVirtual = ps_camera_rig_m2v(); // #496 (1.0 unless depth scaling is on)
 				li.next = &camera_rig;
 			} else {
 				// Default virtualDisplayHeight to the physical display height (a
@@ -7679,11 +7709,18 @@ static void ps_compute_eye_clip(const float *p, float *out_far,
 	if (out_ez) *out_ez = -p[2];
 	float far_eff = s_ps.far_z > 0.0f ? s_ps.far_z : 1000.0f;
 	float near_z = s_ps.near_z > 0.0f ? s_ps.near_z : 0.01f;
+	XrPosef rig = s_ps.display_pose_set ? s_ps.display_pose
+	                                    : XrPosef{{0, 0, 0, 1}, {0, 0, 0}};
 	if (s_ps.camera_centric) {
-		if (s_ps.inv_convergence_distance > 1e-4f) far_eff = 1.0f / s_ps.inv_convergence_distance;
+		// The convergence plane sits 1/invd in front of the camera (rig-local
+		// z = -1/invd); the eye sits at rig-local z = m2v * (eye z - nominal z),
+		// positive toward the viewer. Measure from the eye, not the camera: with
+		// depth scaling on (#496) m2v can be large and so can that offset.
+		if (s_ps.inv_convergence_distance > 1e-4f) {
+			float d = 1.0f / s_ps.inv_convergence_distance + ps_rig_local_eye_z(&rig, p);
+			far_eff = (d > near_z + 0.001f) ? d : 1.0f / s_ps.inv_convergence_distance;
+		}
 	} else {
-		XrPosef rig = s_ps.display_pose_set ? s_ps.display_pose
-		                                    : XrPosef{{0, 0, 0, 1}, {0, 0, 0}};
 		float ez = fabsf(ps_rig_local_eye_z(&rig, p));
 		if (ez > near_z + 0.001f) far_eff = ez;
 	}
@@ -8778,6 +8815,11 @@ void dxr_prov_set_tunables(float ipd_factor, float parallax_factor,
 	s_ps.tunables_set = 1;
 }
 
+void dxr_prov_set_camera_depth_scaling(int enabled)
+{
+	s_ps.camera_depth_scaling = enabled ? 1 : 0;
+}
+
 // XR_DXR_view_rig spec 4 (#2189): the rig descriptor to chain on xrLocateHandJointsEXT so
 // the runtime returns the joints in the RIG frame the views are in (canvas-centred, the
 // camera rig's nominal-viewer offset, the display rig's m2v; radii too).
@@ -8903,7 +8945,7 @@ const void *dxr_prov_hand_rig_chain(XrDisplayRigDXR *display_rig, XrCameraRigDXR
 		camera_rig->parallaxFactor = s_ps.tunables_set ? s_ps.parallax_factor : 1.0f;
 		camera_rig->convergenceDiopters = s_ps.inv_convergence_distance;
 		camera_rig->verticalFov = 2.0f * atanf(s_ps.fov_override);
-		camera_rig->metersToVirtual = 1.0f; // as the view locate sends
+		camera_rig->metersToVirtual = ps_camera_rig_m2v(); // as the view locate sends
 		if (out_kind) *out_kind = DXR_PROV_HAND_RIG_CAMERA;
 		return camera_rig;
 	}
