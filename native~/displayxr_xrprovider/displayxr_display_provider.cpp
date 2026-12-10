@@ -3605,9 +3605,18 @@ extern "C" int dxr_prov_unity_adapter_luid(int32_t *out_high, uint32_t *out_low)
 	*out_high = 0;
 	*out_low = 0;
 
+	// Ask only for the device of the API Unity is actually running. Asking a D3D11
+	// editor for its D3D12 device is not silent: Unity answers with a red console error,
+	// "d3d12: ID3D12Device is not created yet.", on every Play (the default Windows
+	// graphics API on Unity 6.0 is D3D11). -1 = IUnityGraphics unavailable: try both,
+	// as before.
+	const int renderer = displayxr_unity_get_renderer();
+	const bool try_d3d12 = renderer == kUnityGfxRendererD3D12 || renderer < 0;
+	const bool try_d3d11 = renderer == kUnityGfxRendererD3D11 || renderer < 0;
+
 	ID3D12Device *d12 = nullptr;
 	ID3D12CommandQueue *q = nullptr;
-	if (get_unity_d3d12(&d12, &q) && d12) {
+	if (try_d3d12 && get_unity_d3d12(&d12, &q) && d12) {
 		LUID luid = d12->GetAdapterLuid();
 		*out_high = luid.HighPart;
 		*out_low = luid.LowPart;
@@ -3616,7 +3625,7 @@ extern "C" int dxr_prov_unity_adapter_luid(int32_t *out_high, uint32_t *out_low)
 
 	// D3D11 — commonly Unity's device filter denying D3D12 on integrated Intel (#240).
 	ID3D11Device *d11 = nullptr;
-	if (get_unity_d3d11(&d11) && d11) {
+	if (try_d3d11 && get_unity_d3d11(&d11) && d11) {
 		IDXGIDevice *dxgi = nullptr;
 		if (SUCCEEDED(d11->QueryInterface(__uuidof(IDXGIDevice), (void **)&dxgi)) && dxgi) {
 			IDXGIAdapter *ad = nullptr;
