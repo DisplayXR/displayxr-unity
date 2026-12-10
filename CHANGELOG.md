@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - **Camera-centric foreground clip measured from the camera, not the eye.** The per-eye clip at the convergence plane was placed `1 / invConvergenceDistance` from each eye, ignoring how far the tracked eye sits in front of or behind the camera. It is now measured from the eye. The difference was a few centimetres before; with depth scaling on it grows with the eye scale.
+- **Red "d3d12: ID3D12Device is not created yet." console error on every Play in a D3D11 project.** To steer the runtime to the same GPU as Unity (Target GPU: Auto), the plug-in asked Unity for its D3D12 device before trying D3D11, without checking which API was running. On a D3D11 editor, which is the Windows default on Unity 6.0, Unity answered with that error from `DisplayXRGpuPreference.Apply`. It was harmless, and the D3D11 fallback found the adapter, but it looked like a failure. The plug-in now asks only for the device of the active graphics API.
 
 ## [2.39.0] - 2026-12-07
 
