@@ -20,7 +20,7 @@ namespace DisplayXR.Editor
     /// registered-mode manifest to %LOCALAPPDATA%\DisplayXR\apps\ so any
     /// compliant workspace controller can find this build without it
     /// living under Program Files. A registration of the same name that
-    /// points at another exe is left alone (see WriteRegisteredManifest).
+    /// points at another exe that exists is left alone (see WriteRegisteredManifest).
     /// <para>
     /// Before the build it also runs project validation (#462) and logs each open
     /// Error-severity finding as a warning - see <see cref="OnPreprocessBuild"/>.
@@ -257,17 +257,28 @@ namespace DisplayXR.Editor
             // there may belong to another app of that name, to the same app installed
             // elsewhere (the Shell's "Browse for app" writes here too), or to a build in
             // another folder. Repointing it at this build would change what the user's
-            // launcher tile starts without telling anyone. Refresh it only when it already
-            // points at this exe (a rebuild into the same folder); otherwise leave it, and
-            // its icons, unchanged and say so.
-            if (File.Exists(manifestPath) &&
-                !RegistrationPointsAt(manifestPath, exePath, out string registeredExe))
+            // launcher tile starts without telling anyone. So: refresh it when it points at
+            // this exe (a rebuild into the same folder); replace it, with a log line, when
+            // it is stale (its exe is gone, or it cannot be read); and when it points at
+            // another exe that exists, leave it and its icons unchanged and say so.
+            if (File.Exists(manifestPath))
             {
-                Debug.LogWarning("DisplayXR: Register with DisplayXR: " + manifestPath + " already registers " +
-                    (string.IsNullOrEmpty(registeredExe) ? "another app" : registeredExe) +
-                    " — left it unchanged, so this build is not registered. Delete that file to " +
-                    "register this build instead, or give this app another name.");
-                return;
+                switch (ClassifyRegistration(manifestPath, exePath, out string registeredExe))
+                {
+                    case Registration.OtherApp:
+                        Debug.LogWarning("DisplayXR: Register with DisplayXR: " + manifestPath +
+                            " already registers " + registeredExe + " — left it unchanged, so this " +
+                            "build is not registered. Delete that file to register this build " +
+                            "instead, or give this app another name.");
+                        return;
+                    case Registration.Stale:
+                        Debug.Log("DisplayXR: Register with DisplayXR: " + manifestPath + " registered " +
+                            (string.IsNullOrEmpty(registeredExe)
+                                ? "no exe that can be read"
+                                : registeredExe + ", which no longer exists") +
+                            " — replacing it with this build.");
+                        break;
+                }
             }
 
             string iconRel = null;
@@ -295,25 +306,32 @@ namespace DisplayXR.Editor
         [Serializable]
         private class RegisteredManifestExe { public string exe_path; }
 
+        private enum Registration { ThisExe, Stale, OtherApp }
+
         /// <summary>
-        /// True when the registered manifest at <paramref name="manifestPath"/> points at
-        /// <paramref name="exePath"/>. False when it points elsewhere, has no exe_path, or
-        /// cannot be read; <paramref name="registeredExe"/> is its exe_path, if any.
+        /// What the registered manifest at <paramref name="manifestPath"/> points at:
+        /// <paramref name="exePath"/> (<see cref="Registration.ThisExe"/>); another exe that
+        /// exists (<see cref="Registration.OtherApp"/>); or nothing usable, because its
+        /// exe_path names no file, is missing or is not a valid path, or the manifest cannot
+        /// be read or parsed (<see cref="Registration.Stale"/>).
+        /// <paramref name="registeredExe"/> is its exe_path, if any.
         /// </summary>
-        private static bool RegistrationPointsAt(string manifestPath, string exePath, out string registeredExe)
+        private static Registration ClassifyRegistration(string manifestPath, string exePath, out string registeredExe)
         {
             registeredExe = null;
             try
             {
                 var m = JsonUtility.FromJson<RegisteredManifestExe>(File.ReadAllText(manifestPath));
                 registeredExe = m != null ? m.exe_path : null;
-                if (string.IsNullOrEmpty(registeredExe)) return false;
-                return string.Equals(Path.GetFullPath(registeredExe), Path.GetFullPath(exePath),
-                                     StringComparison.OrdinalIgnoreCase);
+                if (string.IsNullOrEmpty(registeredExe)) return Registration.Stale;
+                if (string.Equals(Path.GetFullPath(registeredExe), Path.GetFullPath(exePath),
+                                  StringComparison.OrdinalIgnoreCase))
+                    return Registration.ThisExe;
+                return File.Exists(registeredExe) ? Registration.OtherApp : Registration.Stale;
             }
             catch (Exception)
             {
-                return false;
+                return Registration.Stale; // unreadable or unparsable manifest, or not a valid path
             }
         }
 
