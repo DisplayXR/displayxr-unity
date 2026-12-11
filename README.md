@@ -298,7 +298,7 @@ Inverse convergence distance in 1/meters. Controls where the virtual screen plan
 - The inspector shows the equivalent distance in meters or "∞"
 
 ### Scale Depth With Convergence (camera-centric only)
-Keeps the depth the viewer sees the same at any convergence distance. The camera rig's depth gain is `metersToVirtual × invConvergenceDistance × N` (`XR_DXR_view_rig` §3, N = the display's nominal viewing distance). With this option on, the provider sends `metersToVirtual = 1 / (invConvergenceDistance × N)`, so the gain stays 1: depth and head-motion parallax match the physical display.
+Keeps the depth the viewer sees the same as the convergence distance changes. The camera rig's depth gain is `metersToVirtual × invConvergenceDistance × N` (`XR_DXR_view_rig` §3, N = the display's nominal viewing distance). With this option on, the provider sends `metersToVirtual = 1 / (invConvergenceDistance × N)`, so the gain stays 1 up to a convergence of 1000 × N, where the eye scale is capped (further out, depth fades): depth and head-motion parallax match the physical display.
 - On (the default, also for scenes saved before 2.40) = the eye separation grows with the convergence distance, so a large model viewed from far back keeps its depth. A far convergence also looks down slightly, at the true viewing angle, because the nominal eye sits higher above the camera by the same scale.
 - Off = the eyes keep their physical ~63 mm spacing (`metersToVirtual = 1`, the behavior before 2.40), and depth fades as the convergence plane moves away.
 - No effect at infinite convergence (`0`).
