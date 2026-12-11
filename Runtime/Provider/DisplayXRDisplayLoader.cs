@@ -81,6 +81,21 @@ namespace DisplayXR
         static DisplayXRDisplayLoader s_Started;
 
         /// <summary>
+        /// True while DisplayXR has given up for this run and Unity renders in 2D: the loader
+        /// declined in <see cref="Initialize"/> (no runtime, no native plug-in, an editor
+        /// setup the provider cannot run in) or <see cref="StopAfterSessionEnded"/> stopped
+        /// the subsystem after the session ended. A plain Stop → Start, such as the editor's
+        /// dock / undock switch, leaves it alone. Cleared when XR initialises again and when
+        /// Play is entered. <see cref="DisplayXRDisplay"/> reads it to frame its virtual
+        /// display in 2D (#256), and to undo that if XR comes back.
+        /// </summary>
+        internal static bool RunningIn2D { get; private set; }
+
+        // Enter Play Mode with domain reload off keeps statics: start every Play in 3D.
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        static void ResetRunningIn2D() => RunningIn2D = false;
+
+        /// <summary>
         /// Stop the running subsystem because the runtime ended the session: it was lost
         /// (any player or the editor) or the runtime asked the app to exit in the editor,
         /// where Application.Quit() does nothing. GfxStop destroys the session and the
@@ -91,6 +106,7 @@ namespace DisplayXR
         /// </summary>
         internal static void StopAfterSessionEnded()
         {
+            RunningIn2D = true;
             var loader = s_Started;
             if (loader == null) return;
             loader.Stop();
@@ -98,8 +114,10 @@ namespace DisplayXR
 
         // The P/Invokes below throw DllNotFoundException when the native library is not in
         // the build (a Linux player installed from git main, where the .so comes from CI
-        // and is not committed). Without this check the exception left Initialize instead
-        // of the loader declining, so the app did not fall back to 2D.
+        // and is not committed), EntryPointNotFoundException when it is some other or much
+        // older displayxr_unity, and BadImageFormatException when it is for the wrong
+        // architecture. Without this check the exception left Initialize instead of the
+        // loader declining, so the app did not fall back to 2D.
         static bool NativeLibraryPresent()
         {
             try
@@ -107,13 +125,24 @@ namespace DisplayXR
                 DisplayXRProviderNative.dxr_prov_session_is_running();
                 return true;
             }
-            catch (System.DllNotFoundException)
+            catch (System.Exception e) when (e is System.DllNotFoundException ||
+                                              e is System.EntryPointNotFoundException ||
+                                              e is System.BadImageFormatException)
             {
                 return false;
             }
         }
 
         public override bool Initialize()
+        {
+            // Any decline below leaves Unity rendering in 2D; a success clears an earlier
+            // fallback (XR initialised again after a lost session).
+            bool ok = InitializeProvider();
+            RunningIn2D = !ok;
+            return ok;
+        }
+
+        bool InitializeProvider()
         {
             // GRACEFUL 2D FALLBACK (#256/#257). Decline BEFORE anything is created: the
             // native LifecycleStart is the only site that creates the "DisplayXR Overlay"

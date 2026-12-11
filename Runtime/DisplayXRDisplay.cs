@@ -128,6 +128,14 @@ namespace DisplayXR
             ApplyTwoDFallbackPullback();
         }
 
+        // (#256) 2D framing state: whether this rig moved its camera back for 2D, the move
+        // it made (world space), and whether it came from DisplayXRDisplayLoader.RunningIn2D
+        // (undone if XR runs again) rather than from Start's no-runtime check (permanent:
+        // no session can start in this process).
+        bool m_TwoDPulledBack;
+        bool m_TwoDUndoable;
+        Vector3 m_TwoDMove;
+
         /// <summary>
         /// (#256) 2D-fallback framing. This rig treats its transform as the VIRTUAL
         /// DISPLAY PLANE — the driver sends exactly this pose to the runtime as the
@@ -144,13 +152,18 @@ namespace DisplayXR
         /// </para>
         /// <para>
         /// Runtime-only: it moves the live transform in Play Mode and touches nothing
-        /// serialized. One-shot at Start — never re-evaluated, so it cannot fight a
-        /// script that repositions the camera afterwards.
+        /// serialized. Checked once at Start, for a machine with no runtime. The other ways
+        /// into 2D come later (the loader declining when the runtime is installed but the
+        /// native plug-in is missing, or the session being lost mid-run), so
+        /// <see cref="UpdateTwoDFraming"/> also applies it, once, when
+        /// <c>DisplayXRDisplayLoader.RunningIn2D</c> turns on. At most one move per rig, so it
+        /// cannot fight a script that repositions the camera afterwards.
         /// </para>
         /// </summary>
         void ApplyTwoDFallbackPullback()
         {
             if (!Application.isPlaying) return;
+            if (m_TwoDPulledBack) return;
 
             // THE GATE — "XR is not going to run", not merely "is not running now".
             //
@@ -174,14 +187,49 @@ namespace DisplayXR
             // The boot splash owns its own framing and destroys itself seconds later.
             if (bootSplashOverlay) return;
 
+            PullBackForTwoD(undoable: false);
+        }
+
+        // Move the camera back so the 2D view frames the virtual display (see above).
+        void PullBackForTwoD(bool undoable)
+        {
             var cam = m_Camera != null ? m_Camera : GetComponent<Camera>();
             if (cam == null || !cam.enabled) return;
             if (!TryGetVirtualDisplayPullback(cam, out float d, out float worldHeight)) return;
 
-            transform.position -= transform.forward * d;
+            m_TwoDMove = -transform.forward * d;
+            transform.position += m_TwoDMove;
+            m_TwoDPulledBack = true;
+            m_TwoDUndoable = undoable;
             Debug.Log($"[DisplayXR] 2D fallback: camera moved back {d:F2} units so a " +
                       $"{cam.fieldOfView:F0}° camera frames the virtual display " +
                       $"(height {worldHeight:F2}).");
+        }
+
+        /// <summary>
+        /// (#256) The later ways into 2D, checked every frame: once
+        /// <c>DisplayXRDisplayLoader.RunningIn2D</c> is on (the loader declined, or the
+        /// session ended and the subsystem was stopped) and the subsystem is down, move the
+        /// camera back once. If XR initialises and runs again in the same Play session, put
+        /// it back where it was, so the 3D rig gets its display plane again. A dock / undock
+        /// restart (Stop → Start) does not set the flag and moves nothing.
+        /// </summary>
+        void UpdateTwoDFraming()
+        {
+            if (!Application.isPlaying || bootSplashOverlay) return;
+            if (!m_TwoDPulledBack)
+            {
+                if (DisplayXRDisplayLoader.RunningIn2D && !DisplayXRDisplayLoader.SubsystemRunning)
+                    PullBackForTwoD(undoable: true);
+            }
+            else if (m_TwoDUndoable && !DisplayXRDisplayLoader.RunningIn2D &&
+                     DisplayXRDisplayLoader.SubsystemRunning)
+            {
+                transform.position -= m_TwoDMove;
+                m_TwoDPulledBack = m_TwoDUndoable = false;
+                Debug.Log("[DisplayXR] DisplayXR is running again: camera moved forward onto " +
+                          "the virtual display plane.");
+            }
         }
 
         /// <summary>
@@ -332,6 +380,9 @@ namespace DisplayXR
             // Keep the post-process AA pass tracking the toggle (inspector or
             // runtime). Before the active-rig gate so every rig tracks its own flag.
             if (m_PostAA != null) m_PostAA.enabled = postProcessAntiAliasing && DisplayXRPostAA.SupportedForCurrentStereoMode();
+
+            // Every rig, like Start's 2D framing: in 2D there is no active-rig gate to pass.
+            UpdateTwoDFraming();
 
             if (bootSplashOverlay)
             {
