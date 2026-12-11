@@ -159,10 +159,21 @@ ones too weak to move the screen plane - a small near intruder must reach the ca
 the convergence holds.
 
 **Rig scale.** The runtime places the eyes a physical distance apart in *world* units whatever
-the rig's `lossyScale` (the provider sends the camera rig with `metersToVirtual = 1`), while
-the convergence is authored in rig units (the driver sends `invConvergenceDistance / scale`).
-In rig units the baseline is therefore `0.063 / scale`: a rig scaled up 10x shows a tenth of
-the disparity. The component and the gizmo both use that.
+the rig's `lossyScale` (times the camera rig's `metersToVirtual`, below), while the convergence
+is authored in rig units (the driver sends `invConvergenceDistance / scale`). In rig units the
+baseline is therefore `0.063 / scale`: a rig scaled up 10x shows a tenth of the disparity. The
+component and the gizmo both use that.
+
+**Depth scaling (#496).** With `DisplayXRCamera.scaleDepthWithConvergence` on (the default) the
+provider sends `metersToVirtual = 1 / (invd × N)` (`invd` = the convergence it gets, in world
+units; N = the display's nominal viewing distance), so the eye separation grows with the
+convergence distance and the depth gain stays 1. Disparity is linear in the eye separation, so
+`k` is multiplied by that scale at the convergence delivered each frame (and at the measured
+plane for the dead band). The scale is capped at 1000, reached at a convergence of `1000 × N`;
+below that `invd` it eases linearly back to 1 at infinite convergence, so it has no jump
+anywhere (`DisplayXRAutoConvergenceMath.EyeScaleForConvergence`, mirrored by
+`ps_camera_rig_m2v` in the provider). With depth scaling the picture, and so the caps, no
+longer depend on the rig's scale.
 
 The caps are **asymmetric** - more is tolerated behind the screen than in front; the defaults
 split the budget 1/3 front, 2/3 behind. They are **physical angles at the viewer** (on-glass
