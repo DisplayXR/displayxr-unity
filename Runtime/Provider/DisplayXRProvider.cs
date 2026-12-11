@@ -216,9 +216,28 @@ namespace DisplayXR
         /// "&lt;pathPrefix&gt;_atlas_&lt;viewCount&gt;_&lt;cols&gt;x&lt;rows&gt;.png" on the next composed
         /// frame (non-blocking). Only captures while weaving (3D). Returns true if the
         /// request was accepted (runtime advertises the extension and a session is live).
+        /// False, with a warning, for a prefix longer than
+        /// <see cref="DisplayXRProviderNative.AtlasCapturePathMaxBytes"/> (255) bytes in UTF-8,
+        /// which the runtime cannot take whole (#518).
         /// </summary>
-        public static bool CaptureAtlas(string pathPrefix, bool projectionOnly = true) =>
-            IsRunning && DisplayXRProviderNative.dxr_prov_capture_atlas(pathPrefix, projectionOnly ? 1 : 0) != 0;
+        public static bool CaptureAtlas(string pathPrefix, bool projectionOnly = true)
+        {
+            if (!IsRunning) return false;
+            int bytes = AtlasCapturePrefixBytes(pathPrefix);
+            if (bytes > DisplayXRProviderNative.AtlasCapturePathMaxBytes)
+            {
+                Debug.LogWarning("[DisplayXR] CaptureAtlas: the path prefix is " + bytes + " bytes in UTF-8, " +
+                                 "longer than the " + DisplayXRProviderNative.AtlasCapturePathMaxBytes +
+                                 " the runtime takes; nothing captured. Use a shorter folder or file name.");
+                return false;
+            }
+            return DisplayXRProviderNative.dxr_prov_capture_atlas(pathPrefix, projectionOnly ? 1 : 0) != 0;
+        }
+
+        /// <summary>(#518) Length of an atlas-capture path prefix in UTF-8 bytes, as the runtime
+        /// counts it (0 for null).</summary>
+        internal static int AtlasCapturePrefixBytes(string pathPrefix) =>
+            pathPrefix == null ? 0 : System.Text.Encoding.UTF8.GetByteCount(pathPrefix);
 
         /// <summary>
         /// Provider display geometry (XR_DXR_display_info).

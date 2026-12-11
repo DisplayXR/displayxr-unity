@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Atlas capture: a path prefix over 255 bytes of UTF-8 is refused instead of cut (#518).** The runtime takes the prefix in a 256-byte field, so the native copy cut a longer one, possibly inside a multi-byte character (a CJK character is 3 bytes), and the capture went to another path while `CaptureAtlas` returned true. `DisplayXRProvider.CaptureAtlas` now returns false with a warning, `DisplayXRScreenshot` reports that the output path is too long, and `DisplayXRProviderNative.AtlasCapturePathMaxBytes` gives the limit.
+
 ## [2.40.3] - 2026-12-11
 
 ### Fixed

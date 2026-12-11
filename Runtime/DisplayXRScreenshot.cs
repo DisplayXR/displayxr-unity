@@ -127,6 +127,16 @@ namespace DisplayXR
                 return;
             }
 
+            // The runtime takes the prefix in a fixed 256-byte field (#518): say so here
+            // rather than report a refused request as a missing extension.
+            int prefixBytes = DisplayXRProvider.AtlasCapturePrefixBytes(prefix);
+            if (prefixBytes > DisplayXRProviderNative.AtlasCapturePathMaxBytes)
+            {
+                Fail($"the output path is too long for the runtime ({prefixBytes} bytes in UTF-8, at most " +
+                     $"{DisplayXRProviderNative.AtlasCapturePathMaxBytes}): choose a shorter OutputDirectory");
+                return;
+            }
+
             // projectionOnly: true matches the native test apps / demos default.
             bool ok = DisplayXRProvider.CaptureAtlas(prefix, projectionOnly: true);
             if (!ok)
