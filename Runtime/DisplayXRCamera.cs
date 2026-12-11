@@ -508,8 +508,8 @@ namespace DisplayXR
 
             // (#496) The eye scale the provider sends. It gets the convergence divided by the
             // rig's lossy scale, so the scale (and its cap) is in world units per metre: m2v.
-            // The eye glyphs work in the rig's local frame (TransformPoint applies the rig's
-            // scale), so they take it in rig units, m2v / scale: the runtime places the eyes in
+            // The eye glyphs take it in rig units, m2v / scale (GetCameraCentricEyesWorld
+            // multiplies the same scale back, #522): the runtime places the eyes in
             // world units whatever the rig's scale, with or without depth scaling. The comfort
             // volume's k already holds the baseline in rig units (ipd / scale), so it takes m2v
             // itself. (#516) Both come from the real convergence: the provider scales the eyes
