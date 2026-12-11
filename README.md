@@ -563,7 +563,10 @@ Enable **Log Eye Tracking** on the active DisplayXRCamera or DisplayXRDisplay to
 ```
 [DisplayXR] Eyes: L=(-0.032, 1.501, -0.096), R=(0.031, 1.501, -0.096), tracked=True
 ```
-Before the first located frame the line reads `Eyes: no located views yet`.
+When both eyes are at one point (IPD factor 0, no tracked viewer, or no views located yet), the line gives that point and says so:
+```
+[DisplayXR] Eyes: L=R=(0.000, 1.501, -0.096) (both eyes at one point, e.g. IPD factor 0, no tracked viewer, or no views located yet), tracked=False
+```
 
 ### Checking Runtime Status in Editor
 

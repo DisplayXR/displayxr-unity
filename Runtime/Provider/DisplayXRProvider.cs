@@ -249,36 +249,53 @@ namespace DisplayXR
         /// cache is Unity's behaviour and varies by configuration (it IS populated
         /// in a built player on Windows/D3D12). This API doesn't depend on it.
         ///
-        /// Returns false when the provider isn't running, or the two eyes are still
-        /// coincident (no located views yet) — fall back to the camera transform.
+        /// Returns false when the provider isn't running, or the two eyes coincide: before
+        /// the first located frame, with IPD factor 0, or with no tracked viewer, where the
+        /// runtime falls back to one viewer position. Fall back to the camera transform.
         /// </summary>
         public static bool TryGetViewerEyes(out Vector3 left, out Vector3 right)
+        {
+            if (!TryReadEyes(out left, out right) || EyesCoincide(left, right))
+            {
+                left = default;
+                right = default;
+                return false;
+            }
+            return true;
+        }
+
+        /// <summary>
+        /// The two eye positions the provider renders with (Unity world space), whether or
+        /// not they coincide. False when the provider isn't running or the native plugin
+        /// is absent.
+        /// </summary>
+        static bool TryReadEyes(out Vector3 left, out Vector3 right)
         {
             left = default;
             right = default;
             if (s_NativeMissing) return false;
-            Vector3 l = default, r = default;
             try
             {
                 if (!IsRunning) return false;
                 DisplayXRProviderNative.dxr_prov_get_eye_clip(0, out _, out float lx, out float ly, out float lz);
                 DisplayXRProviderNative.dxr_prov_get_eye_clip(1, out _, out float rx, out float ry, out float rz);
-                l = new Vector3(lx, ly, lz);
-                r = new Vector3(rx, ry, rz);
+                left = new Vector3(lx, ly, lz);
+                right = new Vector3(rx, ry, rz);
+                return true;
             }
             // Head-coupled effects call this every frame, so a project without the
             // native plugin (unsupported platform) must not throw per-frame — latch
             // and go quiet, mirroring DisplayXRGizmoHelpers.TryGetLiveRawEyes.
             catch (DllNotFoundException) { s_NativeMissing = true; return false; }
             catch (EntryPointNotFoundException) { s_NativeMissing = true; return false; }
-
-            // Coincident eyes = the provider hasn't delivered real per-eye views yet
-            // (pre-first-frame zeros, or a head-center-only session).
-            if ((l - r).sqrMagnitude < 1e-10f) return false;
-            left = l;
-            right = r;
-            return true;
         }
+
+        /// <summary>
+        /// Both eyes at one point, so there are no per-eye views to offer: before the first
+        /// located frame (zeros), with IPD factor 0, or with no tracked viewer, where the
+        /// runtime falls back to one viewer position.
+        /// </summary>
+        static bool EyesCoincide(Vector3 l, Vector3 r) => (l - r).sqrMagnitude < 1e-10f;
 
         /// <summary>Latched once the native plugin turns out to be absent, so
         /// <see cref="TryGetViewerEyes"/> stops throwing on every frame.</summary>
@@ -286,26 +303,21 @@ namespace DisplayXR
 
         /// <summary>
         /// The rigs' <c>logEyeTracking</c> line: the eyes the provider renders with
-        /// (<see cref="TryGetViewerEyes"/>, Unity world space) and whether a face is
-        /// tracked, at most twice a second. Nothing while the provider is not running.
+        /// (Unity world space, as <see cref="TryGetViewerEyes"/> gives them) and whether a
+        /// face is tracked, at most twice a second. When the eyes coincide
+        /// (<see cref="EyesCoincide"/>) it gives that one point and says so. Nothing while
+        /// the provider is not running.
         /// </summary>
         internal static void LogEyes(UnityEngine.Object rig, ref float nextLogTime)
         {
             float now = Time.unscaledTime;
             if (now < nextLogTime || s_NativeMissing || !DisplayXRProviderDriver.IsActive) return;
-            try
-            {
-                if (!IsRunning) return;
-            }
-            catch (Exception e) when (e is DllNotFoundException || e is EntryPointNotFoundException)
-            {
-                s_NativeMissing = true;
-                return;
-            }
+            if (!TryReadEyes(out Vector3 l, out Vector3 r)) return;
             nextLogTime = now + 0.5f;
-            string eyes = TryGetViewerEyes(out Vector3 l, out Vector3 r)
-                ? "L=" + l.ToString("F3") + ", R=" + r.ToString("F3")
-                : "no located views yet";
+            string eyes = EyesCoincide(l, r)
+                ? "L=R=" + l.ToString("F3") +
+                  " (both eyes at one point, e.g. IPD factor 0, no tracked viewer, or no views located yet)"
+                : "L=" + l.ToString("F3") + ", R=" + r.ToString("F3");
             Debug.Log("[DisplayXR] Eyes: " + eyes + ", tracked=" + IsEyeTracked, rig);
         }
 

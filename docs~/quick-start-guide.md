@@ -307,6 +307,11 @@ Unity input, physics, and game logic run alongside.
    ```
    [DisplayXR] Eyes: L=(-0.032, 1.501, -0.096), R=(0.031, 1.501, -0.096), tracked=True
    ```
+   When both eyes are at one point (IPD factor 0, no tracked viewer, or no views
+   located yet), the line gives that point and says so:
+   ```
+   [DisplayXR] Eyes: L=R=(0.000, 1.501, -0.096) (both eyes at one point, e.g. IPD factor 0, no tracked viewer, or no views located yet), tracked=False
+   ```
 
 > **Play Mode does not run the provider in two cases** (it declines and logs a
 > `[DisplayXR]` warning; Unity renders normally, without stereo): the **macOS editor**
