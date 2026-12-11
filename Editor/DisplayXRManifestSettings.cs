@@ -48,19 +48,30 @@ namespace DisplayXR.Editor
 
         [Tooltip("Also write a registered manifest to %LOCALAPPDATA%\\DisplayXR\\apps\\ " +
                  "so DisplayXR-compatible workspace controllers (including the DisplayXR Shell) " +
-                 "discover this build without needing it under Program Files.")]
+                 "discover this build without needing it under Program Files. This registers the " +
+                 "build on the machine that builds it. A registration of the same name that points " +
+                 "at another exe is left unchanged (the build logs a warning), unless that exe no " +
+                 "longer exists.")]
         public bool registerWithDisplayXR = false;
 
         [Tooltip("Which GPU this app should run on (#242).\n\n" +
                  "Unity's graphics device is created before any app script runs, so this " +
                  "must be decided at BUILD time: it writes a per-exe Windows GPU preference " +
-                 "next to the built player. At runtime the plugin points the DisplayXR " +
-                 "runtime at the same adapter, so the two can't diverge (a divergence " +
-                 "presents black — see issue #240).\n\n" +
+                 "for the built player, in the registry of the machine that builds it. It " +
+                 "does not travel with the build: on another PC an installer must write the " +
+                 "same HKCU UserGpuPreferences entry, or Windows picks the GPU there. At " +
+                 "runtime the plugin points the DisplayXR runtime at the adapter Unity is on, " +
+                 "so the two can't diverge (a divergence presents black — see issue #240).\n\n" +
                  "Auto keeps Windows' own choice and has the plugin follow whatever Unity " +
                  "picked. Choose Integrated for a panel driven by the iGPU or to match a " +
                  "single-GPU Intel target; Discrete for maximum performance on a hybrid laptop.")]
         public DisplayXRGpuPreference.TargetGpu targetGpu = DisplayXRGpuPreference.TargetGpu.Discrete;
+
+        /// <summary>The help box shown under Target GPU in the inspector and in Project Settings.</summary>
+        internal const string TargetGpuMachineNote =
+            "Discrete or Integrated is pinned for the built exe on this machine only (Windows " +
+            "registry). On another PC, an installer must write the same UserGpuPreferences " +
+            "entry for the installed exe.";
 
         [Tooltip("DisplayXR shows a branded boot splash (logo on the zero-disparity " +
                  "plane) by default, replacing Unity's stock splash in standalone " +

@@ -19,7 +19,8 @@ namespace DisplayXR.Editor
     /// DisplayXRManifestSettings.registerWithDisplayXR, also writes a
     /// registered-mode manifest to %LOCALAPPDATA%\DisplayXR\apps\ so any
     /// compliant workspace controller can find this build without it
-    /// living under Program Files.
+    /// living under Program Files. A registration of the same name that
+    /// points at another exe that exists is left alone (see WriteRegisteredManifest).
     /// <para>
     /// Before the build it also runs project validation (#462) and logs each open
     /// Error-severity finding as a warning - see <see cref="OnPreprocessBuild"/>.
@@ -252,6 +253,34 @@ namespace DisplayXR.Editor
 
             string manifestPath = Path.Combine(registeredDir, sanitized + ".displayxr.json");
 
+            // The file name comes from the app name only, so a registration that is already
+            // there may belong to another app of that name, to the same app installed
+            // elsewhere (the Shell's "Browse for app" writes here too), or to a build in
+            // another folder. Repointing it at this build would change what the user's
+            // launcher tile starts without telling anyone. So: refresh it when it points at
+            // this exe (a rebuild into the same folder); replace it, with a log line, when
+            // it is stale (its exe is gone, or it cannot be read); and when it points at
+            // another exe that exists, leave it and its icons unchanged and say so.
+            if (File.Exists(manifestPath))
+            {
+                switch (ClassifyRegistration(manifestPath, exePath, out string registeredExe))
+                {
+                    case Registration.OtherApp:
+                        Debug.LogWarning("DisplayXR: Register with DisplayXR: " + manifestPath +
+                            " already registers " + registeredExe + " — left it unchanged, so this " +
+                            "build is not registered. Delete that file to register this build " +
+                            "instead, or give this app another name.");
+                        return;
+                    case Registration.Stale:
+                        Debug.Log("DisplayXR: Register with DisplayXR: " + manifestPath + " registered " +
+                            (string.IsNullOrEmpty(registeredExe)
+                                ? "no exe that can be read"
+                                : registeredExe + ", which no longer exists") +
+                            " — replacing it with this build.");
+                        break;
+                }
+            }
+
             string iconRel = null;
             string icon3DRel = null;
             if (settings.icon != null)
@@ -272,6 +301,45 @@ namespace DisplayXR.Editor
                 exePath: exePath, iconRel, icon3DRel, icon3DLayout);
             File.WriteAllText(manifestPath, json, Encoding.UTF8);
             Debug.Log($"DisplayXR: Registered with DisplayXR — manifest at {manifestPath}");
+        }
+
+        [Serializable]
+        private class RegisteredManifestExe { public string exe_path; }
+
+        private enum Registration { ThisExe, Stale, OtherApp }
+
+        /// <summary>
+        /// What the registered manifest at <paramref name="manifestPath"/> points at:
+        /// <paramref name="exePath"/> (<see cref="Registration.ThisExe"/>); another exe, or
+        /// macOS .app, that exists (<see cref="Registration.OtherApp"/>); or nothing usable,
+        /// because its exe_path names nothing that exists, is missing or is not a valid path,
+        /// or the manifest cannot be read or parsed (<see cref="Registration.Stale"/>).
+        /// <paramref name="registeredExe"/> is its exe_path, if any.
+        /// </summary>
+        private static Registration ClassifyRegistration(string manifestPath, string exePath, out string registeredExe)
+        {
+            registeredExe = null;
+            try
+            {
+                var m = JsonUtility.FromJson<RegisteredManifestExe>(File.ReadAllText(manifestPath));
+                registeredExe = m != null ? m.exe_path : null;
+                if (string.IsNullOrEmpty(registeredExe)) return Registration.Stale;
+                // Windows and macOS (default APFS) file systems ignore case; Linux ones do not.
+                var comparison = Application.platform == RuntimePlatform.WindowsEditor ||
+                                 Application.platform == RuntimePlatform.OSXEditor
+                    ? StringComparison.OrdinalIgnoreCase
+                    : StringComparison.Ordinal;
+                if (string.Equals(Path.GetFullPath(registeredExe), Path.GetFullPath(exePath), comparison))
+                    return Registration.ThisExe;
+                // A macOS player is an .app bundle, which is a folder, not a file.
+                return File.Exists(registeredExe) || Directory.Exists(registeredExe)
+                    ? Registration.OtherApp
+                    : Registration.Stale;
+            }
+            catch (Exception)
+            {
+                return Registration.Stale; // unreadable or unparsable manifest, or not a valid path
+            }
         }
 
         /// <summary>
