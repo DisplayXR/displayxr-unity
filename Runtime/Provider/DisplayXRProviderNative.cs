@@ -864,12 +864,26 @@ namespace DisplayXR
         // ---- Atlas capture (XR_DXR_atlas_capture, #140) ----------------------
 
         /// <summary>
+        /// (#518) The longest atlas-capture path prefix, in UTF-8 bytes:
+        /// <c>XrAtlasCaptureInfoDXR.pathPrefix</c> holds <c>XR_ATLAS_CAPTURE_PATH_MAX_DXR</c>
+        /// (256) bytes with the terminating NUL.
+        /// </summary>
+        public const int AtlasCapturePathMaxBytes = 255;
+
+        /// <summary>
         /// Ask the runtime to write its atlas to <c>&lt;pathPrefix&gt;_atlas_*.png</c>. The prefix
         /// goes to the runtime as UTF-8, as every OpenXR string does: marshalled as LPStr
-        /// (the ANSI code page) a path with non-ASCII characters was mangled.
+        /// (the ANSI code page) a path with non-ASCII characters was mangled. A prefix longer
+        /// than <see cref="AtlasCapturePathMaxBytes"/> in UTF-8 is refused here (0): the native
+        /// copy would cut it, possibly inside a multi-byte character, and the capture would go
+        /// to another path (#518).
         /// </summary>
-        public static int dxr_prov_capture_atlas(string pathPrefix, int stage) =>
-            dxr_prov_capture_atlas_utf8(Utf8Z(pathPrefix), stage);
+        public static int dxr_prov_capture_atlas(string pathPrefix, int stage)
+        {
+            byte[] utf8 = Utf8Z(pathPrefix);
+            if (utf8 != null && utf8.Length - 1 > AtlasCapturePathMaxBytes) return 0;
+            return dxr_prov_capture_atlas_utf8(utf8, stage);
+        }
 
         [DllImport(LibName, CallingConvention = CallingConvention.Cdecl, EntryPoint = "dxr_prov_capture_atlas")]
         static extern int dxr_prov_capture_atlas_utf8(byte[] pathPrefixUtf8, int stage);
