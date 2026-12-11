@@ -28,7 +28,8 @@ namespace DisplayXR
         private static int s_Available;
 
         /// <summary>
-        /// (#502) Whether the native library loads in this process; probed once, then cached.
+        /// (#502) Whether the native library loads in this process; probed once per Play (or
+        /// player run), then cached.
         /// Every P/Invoke throws without it: DllNotFoundException when it is not in the build
         /// (a Linux or Android player from a git install of main, which has no binaries for
         /// those platforms), BadImageFormatException when it is for the wrong architecture,
@@ -59,6 +60,11 @@ namespace DisplayXR
                 return s_Available > 0;
             }
         }
+
+        // Probe again on each Play: with domain reload off, a failed probe would
+        // otherwise stick until the next script compile.
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        static void ResetAvailable() => s_Available = 0;
 
         /// <summary>
         /// Get display info queried from runtime via XR_DXR_display_info.

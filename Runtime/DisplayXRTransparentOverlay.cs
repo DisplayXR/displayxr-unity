@@ -570,9 +570,9 @@ namespace DisplayXR
             }
             else if (Time.realtimeSinceStartup - m_SessionLostSince > SESSION_LOST_GRACE_SECONDS)
             {
-                Debug.LogWarning("[DisplayXR] DisplayXR session lost for more than " +
-                    SESSION_LOST_GRACE_SECONDS + "s — restoring this app's own window so it " +
-                    "stays visible (transparent-overlay windowing off).");
+                Debug.LogWarning("[DisplayXR] DisplayXR session not running for more than " +
+                    SESSION_LOST_GRACE_SECONDS + "s: transparent-overlay windowing off, so " +
+                    "this app's own window stays visible.");
                 RevertWindowing();
                 return;
             }

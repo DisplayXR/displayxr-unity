@@ -210,9 +210,9 @@ namespace DisplayXR
         /// (#256) The later ways into 2D, checked every frame: once
         /// <c>DisplayXRDisplayLoader.RunningIn2D</c> is on (the loader declined, or the
         /// session ended and the subsystem was stopped) and the subsystem is down, move the
-        /// camera back once. If XR initialises and runs again in the same Play session, put
-        /// it back where it was, so the 3D rig gets its display plane again. A dock / undock
-        /// restart (Stop → Start) does not set the flag and moves nothing.
+        /// camera back once. If XR initialises and its session runs again in the same Play
+        /// session, put it back where it was, so the 3D rig gets its display plane again.
+        /// A dock / undock restart (Stop → Start) does not set the flag and moves nothing.
         /// </summary>
         void UpdateTwoDFraming()
         {
@@ -223,8 +223,10 @@ namespace DisplayXR
                     PullBackForTwoD(undoable: true);
             }
             else if (m_TwoDUndoable && !DisplayXRDisplayLoader.RunningIn2D &&
-                     DisplayXRDisplayLoader.SubsystemRunning)
+                     DisplayXRDisplayLoader.SubsystemRunning && DisplayXRProvider.IsRunning)
             {
+                // IsRunning too: a restart whose session fails to start (no runtime or
+                // display yet) still leaves the subsystem started, and the view stays 2D.
                 // Along the CURRENT forward, so a rig the app turned while in 2D still
                 // lands on its display plane.
                 transform.position += transform.forward * m_TwoDDistance;
