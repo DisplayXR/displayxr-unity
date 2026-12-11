@@ -331,13 +331,17 @@ namespace DisplayXR
         private static bool s_shellMode;
         private static int s_shellButtonsPrev;
         private static int s_shellButtonsCurr;
+        // No native plug-in in this build (#502): plain Unity input, and no native call
+        // per frame (each would throw DllNotFoundException).
+        private static bool s_NativeMissing;
 
         private static bool IsShellMode()
         {
             if (!s_shellModeChecked)
             {
-                s_shellMode = DisplayXRNative.displayxr_is_shell_mode() != 0;
                 s_shellModeChecked = true;
+                try { s_shellMode = DisplayXRNative.displayxr_is_shell_mode() != 0; }
+                catch (System.DllNotFoundException) { s_NativeMissing = true; s_shellMode = false; }
             }
             return s_shellMode;
         }
@@ -346,7 +350,9 @@ namespace DisplayXR
 #if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
         private static bool IsOurProcessForeground()
         {
+            if (s_NativeMissing) return true;
             try { return DisplayXRNative.displayxr_is_our_process_foreground() != 0; }
+            catch (System.DllNotFoundException) { s_NativeMissing = true; return true; }
             catch { return true; } // fail-open: don't break input if symbol missing
         }
 #endif
@@ -671,12 +677,16 @@ namespace DisplayXR
             // raise a native close-request flag (WM_CLOSE is swallowed so the live
             // weave target survives the frame). Poll + honor it so closing the window
             // quits the app / stops Play Mode.
-            try
+            if (!s_NativeMissing)
             {
-                if (DisplayXRNative.displayxr_consume_overlay_close_request() != 0)
-                    quit = true;
+                try
+                {
+                    if (DisplayXRNative.displayxr_consume_overlay_close_request() != 0)
+                        quit = true;
+                }
+                catch (System.EntryPointNotFoundException) { /* old binary */ }
+                catch (System.DllNotFoundException) { s_NativeMissing = true; }
             }
-            catch (System.EntryPointNotFoundException) { /* old binary */ }
 #endif
             if (quit)
                 Quit();

@@ -77,7 +77,69 @@ namespace DisplayXR
         /// </summary>
         internal static bool SubsystemRunning { get; private set; }
 
+        // The loader between Start and Stop, for StopAfterSessionEnded.
+        static DisplayXRDisplayLoader s_Started;
+
+        /// <summary>
+        /// True while DisplayXR has given up for this run and Unity renders in 2D: the loader
+        /// declined in <see cref="Initialize"/> (no runtime, no native plug-in, an editor
+        /// setup the provider cannot run in) or <see cref="StopAfterSessionEnded"/> stopped
+        /// the subsystem after the session ended. A plain Stop → Start, such as the editor's
+        /// dock / undock switch, leaves it alone. Cleared once a session runs again (an app
+        /// may restart XR with StartSubsystems() after a loss; a start whose session never
+        /// comes up stays in 2D) and when Play is entered. <see cref="DisplayXRDisplay"/>
+        /// reads it to frame its virtual display in 2D (#256), and to undo that if XR comes
+        /// back.
+        /// </summary>
+        internal static bool RunningIn2D { get; private set; }
+
+        /// <summary>The driver saw a session running: XR is back, leave the 2D fallback.</summary>
+        internal static void OnSessionRunning() => RunningIn2D = false;
+
+        // The URP foreground clip (DisplayXR/ForegroundClipURP) reads these globals, and only
+        // the active rig writes them, while the driver runs. Once XR stops, their last armed
+        // values would keep the full-screen pass clipping Unity's 2D view at the old display
+        // plane, so Stop disarms them (#502). The rig re-arms them when XR runs again.
+        static readonly int s_ForegroundFarId = Shader.PropertyToID("_DXRForegroundFar");
+        static readonly int s_RearOffsetId = Shader.PropertyToID("_DXRRearOffset");
+
+        static void DisarmForegroundClip()
+        {
+            Shader.SetGlobalVector(s_ForegroundFarId, Vector4.zero);
+            Shader.SetGlobalVector(s_RearOffsetId, Vector4.zero);
+        }
+
+        // Enter Play Mode with domain reload off keeps statics: start every Play in 3D.
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        static void ResetRunningIn2D() => RunningIn2D = false;
+
+        /// <summary>
+        /// Stop the running subsystem because the runtime ended the session: it was lost
+        /// (any player or the editor) or the runtime asked the app to exit in the editor,
+        /// where Application.Quit() does nothing. GfxStop destroys the session and the
+        /// instance, the overlay window goes with the subsystem, and Unity renders the app
+        /// in 2D in its own window. XR Management still counts the loader as initialized,
+        /// so the normal shutdown at quit / end of Play runs as usual. Nothing starts it
+        /// again by itself: a returning runtime is not picked up until the app restarts XR.
+        /// </summary>
+        internal static void StopAfterSessionEnded()
+        {
+            RunningIn2D = true;
+            var loader = s_Started;
+            if (loader == null) return;
+            loader.Stop();
+        }
+
         public override bool Initialize()
+        {
+            // Any decline below leaves Unity rendering in 2D. A success does not clear an
+            // earlier fallback: that waits until a session actually runs (OnSessionRunning).
+            bool ok = InitializeProvider();
+            if (!ok) RunningIn2D = true;
+            return ok;
+        }
+
+        bool InitializeProvider()
         {
             // GRACEFUL 2D FALLBACK (#256/#257). Decline BEFORE anything is created: the
             // native LifecycleStart is the only site that creates the "DisplayXR Overlay"
@@ -138,6 +200,18 @@ namespace DisplayXR
                           "alternative graphics API this provider supports."
                         : "Build & run a Windows player to test Vulkan, or switch the editor " +
                           "to D3D12/D3D11."));
+                return false;
+            }
+
+            // The P/Invokes below throw without the native library (DisplayXRNative.Available
+            // says when); without this check the exception left Initialize instead of the
+            // loader declining, so the app did not fall back to 2D.
+            if (!DisplayXRNative.Available)
+            {
+                Debug.LogWarning("[DisplayXR] The DisplayXR native plug-in (displayxr_unity) could " +
+                    "not be loaded on " + Application.platform + " — XR disabled, running as a " +
+                    "standard 2D application. A git install from main has no Linux or Android " +
+                    "binaries: install a release (the upm branch or a release .tgz).");
                 return false;
             }
 
@@ -257,6 +331,11 @@ namespace DisplayXR
             }
             DisplayXRProviderDriver.EnsureInstance();
             SubsystemRunning = true;
+            // RunningIn2D stays as it is: after a lost session an app may restart XR with
+            // StartSubsystems() while the runtime is still gone, and the native start then
+            // fails on the graphics thread with the view still 2D. The driver clears it once
+            // a session runs (OnSessionRunning), and display-centric rigs move back then.
+            s_Started = this;
             DisplayXRCompanionSubsystems.RaiseStarted();
             return true;
         }
@@ -264,8 +343,10 @@ namespace DisplayXR
         public override bool Stop()
         {
             SubsystemRunning = false;
+            if (s_Started == this) s_Started = null;
             DisplayXRCompanionSubsystems.RaiseStopped();
             DisplayXRProviderDriver.DestroyInstance();
+            DisarmForegroundClip();
             if (InputSubsystem != null) StopSubsystem<XRInputSubsystem>();
             StopSubsystem<XRDisplaySubsystem>();
             return true;
