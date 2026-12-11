@@ -37,6 +37,11 @@ namespace DisplayXR.Editor
     /// about the build. <see cref="DisplayXRGpuPreference.StampRegistryOnBuild"/> (or
     /// <c>DISPLAYXR_GPU_PREF_NO_STAMP=1</c>) skips the key entirely. Every branch logs
     /// one line, so the build log always says what happened to the entry.</para>
+    ///
+    /// <para>The entry is per user and per exe path on the machine that BUILDS, so it does
+    /// not travel with the build. On another PC Windows picks Unity's GPU unless the
+    /// installer writes the same entry for the installed exe; the runtime side still
+    /// follows Unity there (Target defaults to Auto in a player).</para>
     /// </summary>
     public class DisplayXRGpuPreferenceBuildProcessor : IPostprocessBuildWithReport
     {
@@ -135,7 +140,8 @@ namespace DisplayXR.Editor
                     key.SetValue(exePath, value, RegistryValueKind.String);
 
                     if (existing == null)
-                        Debug.Log($"[DisplayXR] GpuPreference: wrote {Pretty(value)} for {exePath} (entry absent, Target={choice}).");
+                        Debug.Log($"[DisplayXR] GpuPreference: wrote {Pretty(value)} for {exePath} (entry absent, Target={choice}). " +
+                                  "This machine only: an installer must write the same entry for the installed exe.");
                     else if (existing != value)
                         Debug.Log($"[DisplayXR] GpuPreference: overwrote existing {Pretty(existing)} -> {Pretty(value)} for {exePath} (Target={choice} explicit).");
                     else
