@@ -4206,7 +4206,17 @@ static int s_app_zone_valid = 0;
 // apps lost every extra zone. These mirrors are file statics — they survive the memset —
 // and are re-applied at session start next to the primary zone.
 static int s_app_transparent_requested = 0;
-static ProviderExtraZone s_app_extra_zones[PS_MAX_ZONES - 1];
+// Extra zones mirror the app's SETTINGS only (which zone, where), never a whole
+// ProviderExtraZone: its swapchain, bridges and swapchain_created belong to the session
+// that created them. A zone set while a session ran used to carry them into the next
+// session (dock <-> undock, Stop/Play), which then skipped creating its own and used a
+// destroyed XrSwapchain and already-released bridges.
+typedef struct AppExtraZone {
+	int      valid;
+	uint32_t zone_id;
+	int32_t  rect_x, rect_y, rect_w, rect_h;
+} AppExtraZone;
+static AppExtraZone s_app_extra_zones[PS_MAX_ZONES - 1];
 static uint32_t s_app_extra_zone_count = 0;
 // Per-zone cosmetic edge feather radius (unity#238, runtime#800 spec v3):
 // [0] = primary zone, [1..] = extra zones. APP-side state (not in s_ps, so it
@@ -5119,9 +5129,16 @@ int dxr_prov_session_start(const char *runtime_json_path,
 		       s_ps.zone_x, s_ps.zone_y, s_ps.zone_w, s_ps.zone_h);
 	}
 	// Extra (multi-)zones — same restart problem, same mirror.
+	// Settings only: this session creates its own swapchains and bridges at session-ready.
 	if (s_app_extra_zone_count > 0 && s_ps.has_display_zones) {
-		for (uint32_t i = 0; i < s_app_extra_zone_count && i < PS_MAX_ZONES - 1; i++)
-			s_ps.extra_zones[i] = s_app_extra_zones[i];
+		for (uint32_t i = 0; i < s_app_extra_zone_count && i < PS_MAX_ZONES - 1; i++) {
+			ProviderExtraZone *z = &s_ps.extra_zones[i];
+			const AppExtraZone *a = &s_app_extra_zones[i];
+			z->valid = a->valid;
+			z->zone_id = a->zone_id;
+			z->rect_x = a->rect_x; z->rect_y = a->rect_y;
+			z->rect_w = a->rect_w; z->rect_h = a->rect_h;
+		}
 		s_ps.extra_zone_count = s_app_extra_zone_count;
 		ps_log("[DisplayXR-PROV] session start: re-applied %u extra APP zone(s)\n",
 		       s_app_extra_zone_count);
@@ -6784,7 +6801,11 @@ void dxr_prov_set_zone(uint32_t index, uint32_t zone_id, int32_t x, int32_t y, i
 	z->valid = 1;
 	if (ei + 1 > s_ps.extra_zone_count) s_ps.extra_zone_count = ei + 1;
 	// Mirror for re-apply after a session restart (s_ps is memset at session stop).
-	s_app_extra_zones[ei] = *z;
+	// Settings only, never this session's swapchain or bridges (see AppExtraZone).
+	AppExtraZone *a = &s_app_extra_zones[ei];
+	a->valid = 1;
+	a->zone_id = z->zone_id;
+	a->rect_x = x; a->rect_y = y; a->rect_w = w; a->rect_h = h;
 	if (ei + 1 > s_app_extra_zone_count) s_app_extra_zone_count = ei + 1;
 }
 

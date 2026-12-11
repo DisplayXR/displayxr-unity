@@ -1696,6 +1696,10 @@ GfxStop(UnitySubsystemHandle handle, void *userData)
 {
 	(void)handle; (void)userData;
 	destroy_textures();
+	// The extra zones' wrappers too: their bridges are released with the session below and
+	// the next session creates new ones. Kept, they stayed "created" across a restart and
+	// Unity went on rendering each zone into a wrapper of the old, released bridge.
+	for (uint32_t i = 0; i < PROV_MAX_EXTRA_ZONES; i++) destroy_extra_zone_texture(i);
 #ifdef _WIN32
 	if (s_mblit_list)  { s_mblit_list->Release();  s_mblit_list  = nullptr; }
 	if (s_mblit_alloc) { s_mblit_alloc->Release(); s_mblit_alloc = nullptr; }
