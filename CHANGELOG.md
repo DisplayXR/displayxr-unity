@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Auto-convergence comfort caps ignored Scale Depth With Convergence.** `DisplayXRAutoConvergence` sized its caps for the physical eye spacing, but with `DisplayXRCamera.scaleDepthWithConvergence` on (the default since 2.40) the eye separation grows with the convergence distance, so at a far convergence the real disparity was many times what the caps allowed (about 80x at 50 m on a display viewed from 0.6 m). The disparity model now multiplies its scale by the eye scale the provider sends, at the convergence delivered each frame, so the caps hold with the option on, and the one-time "comfort caps are approximate" warning is gone. The rig gizmo's comfort volume, which already applied the eye scale, used the wrong units for it on a rig whose scale is not 1; it now matches the provider.
+- **Scale Depth With Convergence: eye separation capped, no jump near infinite convergence.** The eye scale `1 / (invConvergenceDistance × N)` had no upper bound: 1 km of convergence put the eyes about 100 m apart, and just short of infinity about 1 km apart, before it dropped back to the physical spacing in one step (at an inverse convergence of 1e-4). Auto-convergence starting from a parallel rig swept through those values for a few frames. The scale is now capped at 1000, reached at a convergence of 1000 × N (600 m for a 0.6 m viewing distance), and eases linearly back to 1 at infinite convergence, with no step. Nearer convergences are unchanged.
+
 ## [2.40.0] - 2026-12-09
 
 ### Added

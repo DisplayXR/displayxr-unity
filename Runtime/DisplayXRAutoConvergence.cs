@@ -240,7 +240,6 @@ namespace DisplayXR
         DisplayXRCamera m_Rig;
         Camera m_Camera;
         bool m_WarnedNoRig;
-        bool m_WarnedDepthScaling;
         float m_NextBindTime;
 
         // The authored tunables, and what we last wrote (to tell our writes from anyone else's).
@@ -255,10 +254,11 @@ namespace DisplayXR
         float m_NextSampleTime;
         float m_LastClumpQ = -1f;
         // The disparity model, refreshed every frame: content extremes of the last sample,
-        // caps (fraction of the view width, after the depth scale), and k in rig units.
+        // caps (fraction of the view width, after the depth scale), k in rig units at the
+        // physical eye spacing, and the display's nominal viewing distance (for EyeScale).
         float m_NearQ, m_FarQ;
         bool m_HaveExtremes; // a sample has reported the content extremes
-        float m_K, m_CapFront, m_CapBehind;
+        float m_K, m_CapFront, m_CapBehind, m_NominalZ;
         bool m_NoCanvasApi;
 
         // Depth grid bookkeeping: which grids are ours to consume.
@@ -340,18 +340,17 @@ namespace DisplayXR
         }
 #endif
 
-        // (#496) The disparity model assumes the eye separation does not change with
-        // convergence. With the rig's depth scaling on it grows as the convergence moves
-        // away, so the comfort caps are only approximate. Not yet modelled. Checked every
-        // frame so turning the option on later still warns; the warning itself is one-shot.
-        void WarnIfDepthScaling()
+        // (#496) The eye scale the provider sends with the rig's convergence `inv` (rig
+        // units): XrCameraRigDXR.metersToVirtual, 1 unless the rig scales depth with
+        // convergence. The eye separation, and so every disparity, is multiplied by it, so
+        // the model's k is too. The provider gets inv / scale (world units) and computes the
+        // scale from that, cap included; so does this. With a native binary that predates
+        // the option the provider keeps 1.
+        float EyeScale(float inv, float scale)
         {
-            if (m_WarnedDepthScaling || !m_Rig.scaleDepthWithConvergence) return;
-            m_WarnedDepthScaling = true;
-            Debug.LogWarning("[DisplayXR] DisplayXRAutoConvergence on '" + name + "' assumes a " +
-                "fixed eye separation, but its DisplayXRCamera has Scale Depth With Convergence " +
-                "on, so the comfort caps are approximate. Turn the option off on this rig for " +
-                "exact caps (#496).", this);
+            if (!m_Rig.scaleDepthWithConvergence || !DisplayXRProviderDriver.CameraDepthScalingAvailable)
+                return 1f;
+            return DisplayXRAutoConvergenceMath.EyeScaleForConvergence(inv / scale, m_NominalZ);
         }
 
         void LateUpdate()
@@ -363,7 +362,6 @@ namespace DisplayXR
                 m_NextBindTime = now + 1f;
                 if (!TryBind()) return;
             }
-            WarnIfDepthScaling();
 
             // A value in the rig's field that is not the one we wrote was set by someone else
             // (the inspector, an app slider): it is the new authored value.
@@ -458,7 +456,7 @@ namespace DisplayXR
             if (tried)
             {
                 IsHolding = !measured;
-                if (measured) Feed(screenQ);
+                if (measured) Feed(screenQ, scale);
             }
 
             // The grid-orientation readout describes the grid the Depth source is using NOW:
@@ -483,6 +481,8 @@ namespace DisplayXR
                 IsDriving = false;
                 inv = Mathf.Clamp(m_AuthoredInv, 0f, 10f);
             }
+            // Disparity per unit of nearness at the convergence delivered this frame.
+            float k = m_K * EyeScale(inv, scale);
 
             if (driveStereoStrength)
             {
@@ -493,7 +493,7 @@ namespace DisplayXR
                 // low-confidence sample).
                 float bound = m_HaveExtremes
                     ? DisplayXRAutoConvergenceMath.StrengthForCaps(
-                        m_K, m_AuthoredIpd, inv, m_NearQ, m_FarQ, m_CapFront, m_CapBehind)
+                        k, m_AuthoredIpd, inv, m_NearQ, m_FarQ, m_CapFront, m_CapBehind)
                     : m_AuthoredIpd;
                 float f = m_Strength.Step(dt, timeConstant, m_AuthoredIpd, bound);
                 if (m_HaveExtremes || !float.IsNaN(m_WrittenIpd))
@@ -517,8 +517,8 @@ namespace DisplayXR
                 StereoStrength = m_AuthoredIpd;
             }
 
-            NearDisparityPercent = 100f * DisplayXRAutoConvergenceMath.Disparity(m_K, StereoStrength, inv, m_NearQ);
-            FarDisparityPercent = 100f * DisplayXRAutoConvergenceMath.Disparity(m_K, StereoStrength, inv, m_FarQ);
+            NearDisparityPercent = 100f * DisplayXRAutoConvergenceMath.Disparity(k, StereoStrength, inv, m_NearQ);
+            FarDisparityPercent = 100f * DisplayXRAutoConvergenceMath.Disparity(k, StereoStrength, inv, m_FarQ);
         }
 
         // The disparity model for this frame: the caps and k.
@@ -530,7 +530,8 @@ namespace DisplayXR
         // that follows the live head makes the picture breathe).
         //
         // k is in rig units: the runtime keeps the eye baseline a physical distance in WORLD
-        // units whatever the rig's scale, so in rig units it is ipd / scale.
+        // units whatever the rig's scale, so in rig units it is ipd / scale. It is k at the
+        // physical eye spacing: the rig's eye scale (EyeScale) multiplies it per convergence.
         void RefreshModel(float scale)
         {
             float viewDist = 0f, viewWidth = 0f;
@@ -539,6 +540,7 @@ namespace DisplayXR
                 viewDist = di.nominalZ;
                 viewWidth = di.widthM;
             }
+            m_NominalZ = viewDist; // the eye scale's N, as the provider reads it (0 = unknown: scale 1)
             if (!m_NoCanvasApi)
             {
                 try
@@ -567,13 +569,13 @@ namespace DisplayXR
 
         // A confident measurement: clamp and hand it to the convergence follower. (The
         // strength needs no feeding: it is bounded every frame in LateUpdate.)
-        void Feed(float screenQ)
+        void Feed(float screenQ, float scale)
         {
             float qMin = 1f / Mathf.Max(maxConvergenceDistance, minConvergenceDistance);
             float qMax = 1f / Mathf.Max(minConvergenceDistance, 0.1f);
             screenQ = Mathf.Clamp(screenQ, qMin, qMax);
 
-            float kf = m_K * Mathf.Max(m_AuthoredIpd, 0.05f);
+            float kf = m_K * EyeScale(screenQ, scale) * Mathf.Max(m_AuthoredIpd, 0.05f);
             float deadbandQ = kf > 0f ? deadBand * (m_CapFront + m_CapBehind) / kf : 0f;
             m_Conv.Measure(screenQ, deadbandQ);
         }
