@@ -112,27 +112,6 @@ namespace DisplayXR
             loader.Stop();
         }
 
-        // The P/Invokes below throw DllNotFoundException when the native library is not in
-        // the build (a Linux player installed from git main, where the .so comes from CI
-        // and is not committed), EntryPointNotFoundException when it is some other or much
-        // older displayxr_unity, and BadImageFormatException when it is for the wrong
-        // architecture. Without this check the exception left Initialize instead of the
-        // loader declining, so the app did not fall back to 2D.
-        static bool NativeLibraryPresent()
-        {
-            try
-            {
-                DisplayXRProviderNative.dxr_prov_session_is_running();
-                return true;
-            }
-            catch (System.Exception e) when (e is System.DllNotFoundException ||
-                                              e is System.EntryPointNotFoundException ||
-                                              e is System.BadImageFormatException)
-            {
-                return false;
-            }
-        }
-
         public override bool Initialize()
         {
             // Any decline below leaves Unity rendering in 2D; a success clears an earlier
@@ -206,7 +185,10 @@ namespace DisplayXR
                 return false;
             }
 
-            if (!NativeLibraryPresent())
+            // The P/Invokes below throw without the native library (DisplayXRNative.Available
+            // says when); without this check the exception left Initialize instead of the
+            // loader declining, so the app did not fall back to 2D.
+            if (!DisplayXRNative.Available)
             {
                 Debug.LogWarning("[DisplayXR] The DisplayXR native plug-in (displayxr_unity) could " +
                     "not be loaded on " + Application.platform + " — XR disabled, running as a " +

@@ -17,7 +17,8 @@ namespace DisplayXR
     /// <see cref="DisplayXRProviderDriver"/>; the mode/hardware/eye-tracking events only
     /// fire while the provider session is running, and <see cref="SessionStarted"/> /
     /// <see cref="SessionStopped"/> bracket that window. All members are inert (no-ops /
-    /// empty) when the provider isn't the active display subsystem.
+    /// empty) when the provider isn't the active display subsystem, and when the native
+    /// plug-in is missing (#502).
     ///
     /// Requests (<see cref="RequestDisplayMode"/> etc.) made before the session is running
     /// return false and are DROPPED — see <see cref="SessionStarted"/> and
@@ -25,8 +26,10 @@ namespace DisplayXR
     /// </summary>
     public static class DisplayXRProvider
     {
-        /// <summary>True while the provider's runtime session is running.</summary>
-        public static bool IsRunning => DisplayXRProviderNative.dxr_prov_session_is_running() != 0;
+        /// <summary>True while the provider's runtime session is running. False without the
+        /// native plug-in.</summary>
+        public static bool IsRunning =>
+            DisplayXRNative.Available && DisplayXRProviderNative.dxr_prov_session_is_running() != 0;
 
         /// <summary>Fired after the active rendering mode changes (previous, current modeIndex).</summary>
         public static event Action<uint, uint> RenderingModeChanged;
@@ -308,7 +311,8 @@ namespace DisplayXR
         public static void RequestTransparentBackground(bool enabled = true)
         {
             s_TransparentBackgroundRequested = enabled;
-            DisplayXRProviderNative.dxr_prov_set_transparent_background(enabled ? 1 : 0);
+            if (DisplayXRNative.Available)
+                DisplayXRProviderNative.dxr_prov_set_transparent_background(enabled ? 1 : 0);
         }
 
         /// <summary>Latched by <see cref="RequestTransparentBackground"/>; read by the
@@ -322,27 +326,40 @@ namespace DisplayXR
         /// swapchain is born zone-sized.
         /// width&lt;=0||height&lt;=0 clears. Safe to call whether or not the provider is active.
         /// </summary>
-        public static void SetZoneRect(int x, int y, int width, int height) =>
-            DisplayXRProviderNative.dxr_prov_set_3d_zone_rect(x, y, width, height);
+        public static void SetZoneRect(int x, int y, int width, int height)
+        {
+            if (DisplayXRNative.Available)
+                DisplayXRProviderNative.dxr_prov_set_3d_zone_rect(x, y, width, height);
+        }
 
         /// <summary>Clear the 3D-zone rect (revert to full-window framing).</summary>
-        public static void ClearZone() => DisplayXRProviderNative.dxr_prov_clear_3d_zone();
+        public static void ClearZone()
+        {
+            if (DisplayXRNative.Available)
+                DisplayXRProviderNative.dxr_prov_clear_3d_zone();
+        }
 
         /// <summary>
         /// Set the total number of 3D zones (#166 Phase B2): 1 primary + extras (max 4,
         /// Unity's render-pass cap). Call before setting the zone rects. Seed early
         /// (SubsystemRegistration) so the swapchains are born zone-sized.
         /// </summary>
-        public static void SetZoneCount(int totalZones) =>
-            DisplayXRProviderNative.dxr_prov_set_zone_count((uint)System.Math.Max(0, totalZones));
+        public static void SetZoneCount(int totalZones)
+        {
+            if (DisplayXRNative.Available)
+                DisplayXRProviderNative.dxr_prov_set_zone_count((uint)System.Math.Max(0, totalZones));
+        }
 
         /// <summary>
         /// Set 3D zone <paramref name="index"/>'s rect (client-window pixels). index 0 is
         /// the primary zone (equivalent to <see cref="SetZoneRect"/>); index &gt;= 1 are the
         /// extra zones. Each 3D zone weaves into its own window-pixel rect.
         /// </summary>
-        public static void SetZone(int index, int zoneId, int x, int y, int width, int height) =>
-            DisplayXRProviderNative.dxr_prov_set_zone((uint)index, (uint)zoneId, x, y, width, height);
+        public static void SetZone(int index, int zoneId, int x, int y, int width, int height)
+        {
+            if (DisplayXRNative.Available)
+                DisplayXRProviderNative.dxr_prov_set_zone((uint)index, (uint)zoneId, x, y, width, height);
+        }
 
         /// <summary>
         /// Set 3D zone <paramref name="index"/>'s cosmetic edge feather radius in
@@ -353,13 +370,16 @@ namespace DisplayXR
         /// feathers the hardware wish; runtimes predating spec v3 ignore the request.
         /// May be called any time (applies from the next submitted frame).
         /// </summary>
-        public static void SetZoneFeather(int index, float featherPx) =>
-            DisplayXRProviderNative.dxr_prov_set_zone_feather((uint)index, featherPx);
+        public static void SetZoneFeather(int index, float featherPx)
+        {
+            if (DisplayXRNative.Available)
+                DisplayXRProviderNative.dxr_prov_set_zone_feather((uint)index, featherPx);
+        }
 
         /// <summary>Re-read the enumerated modes from native. Called at session start + on mode change.</summary>
         public static void RefreshModes()
         {
-            uint count = DisplayXRProviderNative.dxr_prov_get_mode_count();
+            uint count = DisplayXRNative.Available ? DisplayXRProviderNative.dxr_prov_get_mode_count() : 0;
             if (count == 0) { s_modes = Array.Empty<DisplayXRProviderNative.ModeInfo>(); return; }
             var modes = new DisplayXRProviderNative.ModeInfo[count];
             for (uint i = 0; i < count; i++)

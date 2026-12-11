@@ -407,7 +407,8 @@ namespace DisplayXR
         private bool AcquireSlot()
         {
             if (m_Slot >= 0) return true;
-            if (!Application.isPlaying || m_SlotApiMissing) return false;
+            // (#502) No native plug-in: no slot, so this layer stays inert like without XR.
+            if (!Application.isPlaying || m_SlotApiMissing || !DisplayXRNative.Available) return false;
             try
             {
                 m_Slot = DisplayXRNative.displayxr_window_space_ui_acquire_slot();

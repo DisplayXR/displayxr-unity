@@ -336,6 +336,10 @@ namespace DisplayXR
                     "to enable the transparent overlay (#295).");
                 return;
             }
+            // (#502) No native plug-in: nothing to request. The loader declines and says so,
+            // and the app runs as an ordinary visible window.
+            if (!DisplayXRNative.Available)
+                return;
 
             // Set the shared-state flag the native win32/macOS overlay reads
             // (get_app_main_view → transparent_mode) so it builds the transparent
@@ -369,7 +373,8 @@ namespace DisplayXR
         public static void RequestFullscreenOverlay()
         {
 #if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
-            DisplayXRNative.displayxr_set_fullscreen_overlay_pref(1);
+            if (DisplayXRNative.Available)
+                DisplayXRNative.displayxr_set_fullscreen_overlay_pref(1);
 #endif
         }
 
@@ -435,7 +440,8 @@ namespace DisplayXR
             if (!Application.isEditor || Application.isPlaying)
             {
                 Application.runInBackground = true;
-                DisplayXRNative.displayxr_macos_configure_unity_nswindow(1);
+                if (DisplayXRNative.Available)
+                    DisplayXRNative.displayxr_macos_configure_unity_nswindow(1);
             }
 #endif
         }
@@ -1009,7 +1015,7 @@ namespace DisplayXR
         // Native no-ops all of it outside transparent mode.
         void LinuxClickThroughAndDrag()
         {
-            if (m_Camera == null || m_LinuxNativeMissing) return;
+            if (m_Camera == null || m_LinuxNativeMissing || !DisplayXRNative.Available) return;
             if (DisplayXRRigManager.ActiveCamera != null
                 && DisplayXRRigManager.ActiveCamera != m_Camera)
                 return;
@@ -1195,7 +1201,7 @@ namespace DisplayXR
                 RevertWindowing();
             ReleaseHitMaskResources();
 #elif UNITY_STANDALONE_OSX
-            if (!Application.isEditor || Application.isPlaying)
+            if ((!Application.isEditor || Application.isPlaying) && DisplayXRNative.Available)
             {
                 DisplayXRNative.displayxr_macos_configure_unity_nswindow(0);
             }
@@ -1236,7 +1242,7 @@ namespace DisplayXR
         {
             if (Application.isEditor) return 0;
 #if UNITY_STANDALONE_WIN
-            return DisplayXRNative.displayxr_consume_overlay_wheel_delta();
+            return DisplayXRNative.Available ? DisplayXRNative.displayxr_consume_overlay_wheel_delta() : 0;
 #elif UNITY_STANDALONE_OSX
             // Mac: no native polling needed — Mouse.current.scroll is cleanly
             // delivered by Cocoa (no cloaked-HWND quirk). LateUpdate
@@ -1383,7 +1389,7 @@ namespace DisplayXR
         private static bool s_LinuxUiScaleMissing;
         private static float LinuxUiScale()
         {
-            if (s_LinuxUiScaleMissing) return 1f;
+            if (s_LinuxUiScaleMissing || !DisplayXRNative.Available) return 1f;
             try
             {
                 float s = DisplayXRNative.displayxr_linux_ui_scale();
@@ -2035,6 +2041,7 @@ namespace DisplayXR
                 m_HitMaskCB.Release();
                 m_HitMaskCB = null;
             }
+            if (!DisplayXRNative.Available) return; // (#502) no native plug-in: nothing to clear
             // Tell native to drop the mask region (reverts to AABB-
             // region path for the next hit_rect push).
 #if UNITY_STANDALONE_WIN || (UNITY_STANDALONE_LINUX && !UNITY_EDITOR)
