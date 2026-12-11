@@ -499,15 +499,53 @@ namespace DisplayXR
 
         /// <summary>
         /// The eye baseline in the RIG's units. The runtime places the eyes a physical
-        /// distance apart in WORLD units whatever the rig's scale (the camera rig is sent with
-        /// metersToVirtual = 1), while the convergence is authored in rig units (the driver
-        /// sends invConvergenceDistance / scale). In rig units the baseline is therefore
-        /// <c>ipd / scale</c>: a rig scaled up 10x sees a tenth of the disparity.
+        /// distance apart in WORLD units whatever the rig's scale (times the camera rig's
+        /// metersToVirtual: 1 unless the rig scales depth with convergence, see
+        /// <see cref="EyeScaleForConvergence"/>), while the convergence is authored in rig
+        /// units (the driver sends invConvergenceDistance / scale). In rig units the baseline
+        /// is therefore <c>ipd / scale</c>: a rig scaled up 10x sees a tenth of the disparity.
         /// </summary>
         public static float BaselineInRigUnits(float ipdMeters, float rigScale)
         {
             if (!(rigScale > 1e-6f) || float.IsInfinity(rigScale)) rigScale = 1f;
             return ipdMeters / rigScale;
+        }
+
+        /// <summary>Largest eye scale <see cref="EyeScaleForConvergence"/> returns: the eyes
+        /// at most this many times their physical spacing apart (about 63 m).</summary>
+        public const float MaxEyeScale = 1000f;
+
+        /// <summary>
+        /// (#496) The camera rig's eye scale, <c>XrCameraRigDXR.metersToVirtual</c>, when the
+        /// rig scales depth with convergence (<c>DisplayXRCamera.scaleDepthWithConvergence</c>).
+        /// The rig's depth gain is <c>metersToVirtual · invConvergenceDistance · N</c>
+        /// (<c>XR_DXR_view_rig</c> §3, N = the display's nominal viewing distance in metres), so
+        /// <c>1 / (invConvergenceDistance · N)</c> keeps it at 1, the physical display's depth.
+        /// Disparity is linear in the eye separation, so this multiplies <c>k</c>.
+        ///
+        /// <para>That scale has no upper bound: 1 km of convergence puts the eyes about 100 m
+        /// apart. It is capped at <see cref="MaxEyeScale"/>, reached at a convergence of
+        /// <c>MaxEyeScale · N</c> (600 m at N = 0.6 m), past which the depth fades as the plane
+        /// moves away; and below that convergence the scale eases linearly in
+        /// <c>invConvergenceDistance</c> back to 1 at infinite convergence, the parallel rig's
+        /// physical spacing. So it is continuous at every convergence, and a plane that moves
+        /// in from infinity (auto-convergence starting from a parallel rig) no longer passes
+        /// through eye separations of a kilometre. Mirrors <c>ps_camera_rig_m2v</c> in the
+        /// native provider.</para>
+        ///
+        /// <para><paramref name="invConvergenceDistance"/> is the one the provider sends: the
+        /// rig's value divided by its scale (world units). The result is in world units per
+        /// metre. 1 with no viewing distance.</para>
+        /// </summary>
+        public static float EyeScaleForConvergence(float invConvergenceDistance, float nominalViewerZMeters)
+        {
+            if (!(invConvergenceDistance > 0f) || !(nominalViewerZMeters > 0f) ||
+                float.IsInfinity(invConvergenceDistance) || float.IsInfinity(nominalViewerZMeters))
+                return 1f;
+            float knee = 1f / (MaxEyeScale * nominalViewerZMeters); // invd where the cap is reached
+            if (invConvergenceDistance >= knee)
+                return 1f / (invConvergenceDistance * nominalViewerZMeters);
+            return 1f + (MaxEyeScale - 1f) * (invConvergenceDistance / knee);
         }
 
         /// <summary>
