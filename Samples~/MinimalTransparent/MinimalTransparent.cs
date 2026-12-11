@@ -44,7 +44,12 @@ namespace DisplayXR.Samples
         static bool ActiveSceneHasContent()
         {
             var scene = UnityEngine.SceneManagement.SceneManager.GetActiveScene();
+            // Unity 6.4 deprecates the FindObjectsSortMode overloads (CS0618); 2022.3 has no other.
+#if UNITY_6000_4_OR_NEWER
+            foreach (var r in Object.FindObjectsByType<MeshRenderer>())
+#else
             foreach (var r in Object.FindObjectsByType<MeshRenderer>(FindObjectsSortMode.None))
+#endif
                 if (r.gameObject.scene == scene)
                     return true;
             return false;

@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Log Eye Tracking printed nothing.** The `logEyeTracking` toggle on `DisplayXRCamera` / `DisplayXRDisplay` has not been read since the provider-only release (2.0.0), so the `[DisplayXR] Eyes: ...` line the README and quick-start guide show never appeared. The active rig now logs it again while the provider runs: the eye positions the provider renders with (Unity world space, `DisplayXRProvider.TryGetViewerEyes`) and whether a face is tracked, twice a second rather than every frame.
+- **Samples: CS0618 warnings on Unity 6.4.** The sample setup scripts (Basic Scene, Display Scene, Minimal Transparent, Transparent Avatar, URP Basic Scene) called `FindObjectsByType<T>(FindObjectsSortMode)`, which Unity 6.4 deprecates. They use the overload without a sort mode on 6.4 and later, and keep the old call on older editors, where it is the only one.
+- **Docs: Scale Depth With Convergence is in the README.** The camera-centric tunables table and the Stereo Tunables Reference describe the 2.40 option.
+
+### Changed
+- **CI: the Android job retries and caches its downloads.** `native~/build-android.sh` retries the OpenXR loader download from Maven Central and the queue-lock layer download with backoff (Maven Central answers CI runners with HTTP 429 at times), and the workflow caches both files, keyed on the script that pins their versions.
+
 ## [2.40.0] - 2026-12-09
 
 ### Added

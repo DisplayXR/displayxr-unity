@@ -285,6 +285,31 @@ namespace DisplayXR
         static bool s_NativeMissing;
 
         /// <summary>
+        /// The rigs' <c>logEyeTracking</c> line: the eyes the provider renders with
+        /// (<see cref="TryGetViewerEyes"/>, Unity world space) and whether a face is
+        /// tracked, at most twice a second. Nothing while the provider is not running.
+        /// </summary>
+        internal static void LogEyes(UnityEngine.Object rig, ref float nextLogTime)
+        {
+            float now = Time.unscaledTime;
+            if (now < nextLogTime || s_NativeMissing || !DisplayXRProviderDriver.IsActive) return;
+            try
+            {
+                if (!IsRunning) return;
+            }
+            catch (Exception e) when (e is DllNotFoundException || e is EntryPointNotFoundException)
+            {
+                s_NativeMissing = true;
+                return;
+            }
+            nextLogTime = now + 0.5f;
+            string eyes = TryGetViewerEyes(out Vector3 l, out Vector3 r)
+                ? "L=" + l.ToString("F3") + ", R=" + r.ToString("F3")
+                : "no located views yet";
+            Debug.Log("[DisplayXR] Eyes: " + eyes + ", tracked=" + IsEyeTracked, rig);
+        }
+
+        /// <summary>
         /// World-space viewer head position: the midpoint of
         /// <see cref="TryGetViewerEyes"/>. Returns false on the same conditions.
         /// </summary>

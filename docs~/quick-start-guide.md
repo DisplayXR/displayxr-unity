@@ -302,10 +302,10 @@ Unity input, physics, and game logic run alongside.
 3. The sample `DisplayXRInputController` maps **V** to toggle 2D / 3D; add your own
    input for anything else (keybindings are app policy, not plugin policy).
 
-4. **Enable Log Eye Tracking** on a rig component to see per-frame eye positions in
-   the Console:
+4. **Enable Log Eye Tracking** on the active rig component to see the eye positions
+   (Unity world space) and the tracking state in the Console, twice a second:
    ```
-   [DisplayXR] Eyes: L=(0.032, 0.001, 0.504), R=(-0.031, 0.001, 0.504), tracked=True
+   [DisplayXR] Eyes: L=(-0.032, 1.501, -0.096), R=(0.031, 1.501, -0.096), tracked=True
    ```
 
 > **Play Mode does not run the provider in two cases** (it declines and logs a

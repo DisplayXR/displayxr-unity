@@ -89,8 +89,10 @@ namespace DisplayXR
 
         [Header("Debug")]
 
-        [Tooltip("Show eye tracking status in the console.")]
+        [Tooltip("Log the eye positions the provider renders with (Unity world space) and " +
+                 "whether a face is tracked to the Console, twice a second while the provider runs.")]
         public bool logEyeTracking;
+        float m_NextEyeLogTime;
 
         private float m_CachedCameraFov;
         // (#274) The authored FOV, SERIALIZED so it survives a scene load during a live
@@ -274,6 +276,8 @@ namespace DisplayXR
             // Only the active rig pushes tunables (prevents multi-rig conflicts)
             var active = DisplayXRRigManager.ActiveCamera;
             if (active != null && active != m_Camera) return;
+
+            if (logEyeTracking) DisplayXRProvider.LogEyes(this, ref m_NextEyeLogTime);
 
             // In edit mode, sync the cached FOV from the camera (inspector edits).
             // In play mode, XR overwrites cam.fieldOfView with the Kooima FOV each

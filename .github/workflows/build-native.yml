@@ -424,8 +424,21 @@ jobs:
         if: needs.DetectChanges.outputs.docs_only != 'true'
         run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends ninja-build unzip file
 
+      # The two files build-android.sh downloads (the Khronos loader from Maven Central,
+      # the queue-lock layer from a runtime release), checksum-verified when fetched.
+      # Cached on the script, which pins their versions, so a rate-limited Maven Central
+      # (HTTP 429) does not fail the job: the script skips a download whose file exists.
+      - name: Cache Android downloads
+        if: needs.DetectChanges.outputs.docs_only != 'true'
+        uses: actions/cache@v4
+        with:
+          path: |
+            native~/build-android/openxr_loader_*/libopenxr_loader.so
+            native~/build-android/queue_lock_*/libVkLayer_DXR_queue_lock.so
+          key: android-downloads-${{ hashFiles('native~/build-android.sh') }}
+
       # build-android.sh fetches the version-matched Khronos loader from Maven Central
-      # (sha1-checked), builds, and then runs the SAME gates the Linux job runs:
+      # (sha1-checked; retried with backoff), builds, and then runs the SAME gates the Linux job runs:
       # required exports (UnityPluginLoad, UnityPluginUnload, XRSDKPreInit,
       # JNI_OnLoad), an exact NEEDED allow-list (libvulkan must NOT appear — it is
       # dlopened; libopenxr_loader.so must — it ships beside the plugin and is the
