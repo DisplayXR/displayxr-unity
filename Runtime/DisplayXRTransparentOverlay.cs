@@ -1000,14 +1000,16 @@ namespace DisplayXR
 #if UNITY_STANDALONE_LINUX && !UNITY_EDITOR
         bool m_LinuxNativeMissing;
 
+        // A missing library is DisplayXRNative.Available's job (#502); the catch is for an
+        // older .so without the export, as in LinuxClickThroughAndDrag.
         void EndLinuxDrag()
         {
-            if (m_LinuxNativeMissing) return;
+            if (m_LinuxNativeMissing || !DisplayXRNative.Available) return;
             try
             {
                 DisplayXRNative.displayxr_linux_drag_window(0);
             }
-            catch (Exception e) when (e is EntryPointNotFoundException || e is DllNotFoundException)
+            catch (EntryPointNotFoundException)
             {
                 m_LinuxNativeMissing = true;
             }
@@ -2075,7 +2077,7 @@ namespace DisplayXR
                 {
                     DisplayXRNative.displayxr_set_overlay_hit_mask(IntPtr.Zero, 0, 0, 0, 0);
                 }
-                catch (Exception e) when (e is EntryPointNotFoundException || e is DllNotFoundException)
+                catch (EntryPointNotFoundException)
                 {
                 }
             }
