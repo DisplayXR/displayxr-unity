@@ -7128,13 +7128,26 @@ static float ps_display_rig_vh(void)
 // inv_convergence_distance has already been divided by the rig's lossy scale on the
 // C# side, so the result is in app world units per metre. Infinite convergence
 // (invd == 0), or no display info yet, stays at 1.0.
+//
+// Capped at PS_CAMERA_RIG_M2V_MAX. 1 / (invd * N) has no bound: 1 km of convergence put
+// the eyes ~100 m apart, and just above the old invd > 1e-4 cut-off ~1 km apart, before
+// a jump back to 1. The cap is reached at a convergence of M * N (600 m for N = 0.6 m);
+// past it the depth fades as the plane moves away, and below that invd the scale eases
+// linearly back to 1 at invd = 0, the parallel rig. Continuous at every convergence, so
+// a plane moving in from infinity (auto-convergence leaving a parallel rig) never sweeps
+// through kilometre eye separations. Mirrored by DisplayXRAutoConvergenceMath.
+// EyeScaleForConvergence on the C# side (gizmo, auto-convergence comfort caps).
+#define PS_CAMERA_RIG_M2V_MAX 1000.0f
+
 static float ps_camera_rig_m2v(void)
 {
 	if (!s_ps.camera_depth_scaling) return 1.0f;
 	const float invd = s_ps.inv_convergence_distance;
 	const float nominal_z = s_ps.display_info.is_valid ? s_ps.display_info.nominal_z : 0.0f;
-	if (!(invd > 1e-4f) || !(nominal_z > 0.0f)) return 1.0f;
-	return 1.0f / (invd * nominal_z);
+	if (!(invd > 0.0f) || !(nominal_z > 0.0f)) return 1.0f;
+	const float knee = 1.0f / (PS_CAMERA_RIG_M2V_MAX * nominal_z); // invd where the cap is reached
+	if (invd >= knee) return 1.0f / (invd * nominal_z);
+	return 1.0f + (PS_CAMERA_RIG_M2V_MAX - 1.0f) * (invd / knee);
 }
 
 /*
