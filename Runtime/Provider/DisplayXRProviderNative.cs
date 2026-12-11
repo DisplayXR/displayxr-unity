@@ -59,12 +59,20 @@ namespace DisplayXR
         public static extern uint dxr_prov_session_serial();
 
         /// <summary>
-        /// 1 once the runtime signals the app to terminate (session EXITING / LOSS_PENDING —
-        /// e.g. the shell's workspace close request). The driver calls Application.Quit() on it
-        /// (#223: the tile was ignoring the shell's close request).
+        /// Why the runtime ended the session; 0 while it has not. <see cref="ExitRequested"/>:
+        /// session EXITING, e.g. the shell's workspace close request; a player calls
+        /// Application.Quit() on it (#223: the tile was ignoring the shell's close request).
+        /// <see cref="ExitLost"/>: the session or the instance was lost; the driver stops the
+        /// subsystem and the app goes on in 2D. A native binary older than this split
+        /// returns <see cref="ExitRequested"/> for both.
         /// </summary>
         [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
         public static extern int dxr_prov_exit_requested();
+
+        /// <summary><see cref="dxr_prov_exit_requested"/>: the runtime asked the app to exit.</summary>
+        public const int ExitRequested = 1;
+        /// <summary><see cref="dxr_prov_exit_requested"/>: the session or the instance was lost.</summary>
+        public const int ExitLost = 2;
 
         /// <summary>
         /// Pump xrPollEvent (session-state machine + runtime event latches). On

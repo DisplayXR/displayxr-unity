@@ -62,6 +62,24 @@ namespace DisplayXR
             IsActive = false;
         }
 
+        // (#502) Why a lost session still quits this player, or null where it goes on in 2D.
+        // A Shell tile starts with its own window hidden and gets no overlay, so in 2D it
+        // would keep running, and holding the GPU, where nobody sees it. On Android the
+        // provider's full-screen SurfaceView stays over Unity's view, which would show
+        // black or a frozen frame. Never called in the editor.
+        static string QuitOnLossReason()
+        {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            return "(Android: the DisplayXR surface would stay over the 2D view)";
+#else
+            int shell = 0;
+            try { shell = DisplayXRNative.displayxr_is_shell_mode(); }
+            catch (System.EntryPointNotFoundException) { }
+            catch (System.DllNotFoundException) { }
+            return shell != 0 ? "(Shell tile: its window is hidden, so 2D would not be seen)" : null;
+#endif
+        }
+
         void OnDestroy()
         {
             // The loader destroys the driver on Stop. If a session was up, that's the
@@ -121,12 +139,39 @@ namespace DisplayXR
             // native OpenXR app just exits its loop on that event; a Unity app must be told —
             // quit when the runtime asks. Checked before the is-running gate (EXITING also
             // clears running). One-shot so the shutdown frames don't re-fire Quit().
-            if (!m_QuitRequested && DisplayXRProviderNative.dxr_prov_exit_requested() != 0)
+            //
+            // A LOST session (LOSS_PENDING, instance loss, SESSION_LOST / INSTANCE_LOST from a
+            // frame call) is not a request to quit: stop the subsystem, which destroys the
+            // session and the instance, and let the app go on in 2D. The editor does the same
+            // on EXITING, because Application.Quit() does nothing there and Play Mode would
+            // otherwise keep running on a dead session. Where 2D would not be seen, a loss
+            // still quits (QuitOnLossReason): a Shell tile, and Android.
+            if (!m_QuitRequested)
             {
-                m_QuitRequested = true;
-                Debug.Log("[DisplayXR] runtime requested session exit → Application.Quit()");
-                Application.Quit();
-                return;
+                int exit = DisplayXRProviderNative.dxr_prov_exit_requested();
+                if (exit != 0)
+                {
+                    m_QuitRequested = true;
+                    bool lost = exit == DisplayXRProviderNative.ExitLost;
+                    string quitWhy = lost ? QuitOnLossReason() : null;
+                    if (Application.isEditor || (lost && quitWhy == null))
+                    {
+                        Debug.LogWarning(lost
+                            ? "[DisplayXR] The DisplayXR session was lost — stopping DisplayXR; " +
+                              "the app continues in 2D."
+                            : "[DisplayXR] The runtime ended the session — stopping DisplayXR; " +
+                              "Play Mode continues in 2D.");
+                        DisplayXRDisplayLoader.StopAfterSessionEnded();
+                    }
+                    else
+                    {
+                        Debug.Log(lost
+                            ? "[DisplayXR] The DisplayXR session was lost " + quitWhy + " → Application.Quit()"
+                            : "[DisplayXR] runtime requested session exit → Application.Quit()");
+                        Application.Quit();
+                    }
+                    return;
+                }
             }
 #if UNITY_STANDALONE_LINUX && !UNITY_EDITOR
             ApplyPendingLinuxResize();
@@ -184,6 +229,7 @@ namespace DisplayXR
                 DisplayXRProviderNative.dxr_prov_get_display_info(out var di);
                 m_DisplayHeightM = di.isValid != 0 ? di.heightM : 0f;
                 DisplayXRProvider.OnSessionStarted();
+                DisplayXRDisplayLoader.OnSessionRunning();
             }
             // The start-up placement (on by default; Linux native Wayland): once per run,
             // at the session's second frame, after the app's own placement had its turn;

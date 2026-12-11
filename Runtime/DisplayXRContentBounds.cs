@@ -288,6 +288,8 @@ namespace DisplayXR
 
         private void PushDisable()
         {
+            // OnDisable runs with or without a session; no native plug-in, nothing to clear (#502).
+            if (!DisplayXRNative.Available) return;
             DisplayXRProviderNative.dxr_prov_set_content_bounds(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0);
         }
 
