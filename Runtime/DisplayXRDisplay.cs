@@ -128,13 +128,13 @@ namespace DisplayXR
             ApplyTwoDFallbackPullback();
         }
 
-        // (#256) 2D framing state: whether this rig moved its camera back for 2D, the move
-        // it made (world space), and whether it came from DisplayXRDisplayLoader.RunningIn2D
+        // (#256) 2D framing state: whether this rig moved its camera back for 2D, how far
+        // (world units, along its -forward), and whether it came from DisplayXRDisplayLoader.RunningIn2D
         // (undone if XR runs again) rather than from Start's no-runtime check (permanent:
         // no session can start in this process).
         bool m_TwoDPulledBack;
         bool m_TwoDUndoable;
-        Vector3 m_TwoDMove;
+        float m_TwoDDistance;
 
         /// <summary>
         /// (#256) 2D-fallback framing. This rig treats its transform as the VIRTUAL
@@ -197,8 +197,8 @@ namespace DisplayXR
             if (cam == null || !cam.enabled) return;
             if (!TryGetVirtualDisplayPullback(cam, out float d, out float worldHeight)) return;
 
-            m_TwoDMove = -transform.forward * d;
-            transform.position += m_TwoDMove;
+            m_TwoDDistance = d;
+            transform.position -= transform.forward * d;
             m_TwoDPulledBack = true;
             m_TwoDUndoable = undoable;
             Debug.Log($"[DisplayXR] 2D fallback: camera moved back {d:F2} units so a " +
@@ -225,7 +225,9 @@ namespace DisplayXR
             else if (m_TwoDUndoable && !DisplayXRDisplayLoader.RunningIn2D &&
                      DisplayXRDisplayLoader.SubsystemRunning)
             {
-                transform.position -= m_TwoDMove;
+                // Along the CURRENT forward, so a rig the app turned while in 2D still
+                // lands on its display plane.
+                transform.position += transform.forward * m_TwoDDistance;
                 m_TwoDPulledBack = m_TwoDUndoable = false;
                 Debug.Log("[DisplayXR] DisplayXR is running again: camera moved forward onto " +
                           "the virtual display plane.");

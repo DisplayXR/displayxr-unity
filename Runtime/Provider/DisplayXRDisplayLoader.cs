@@ -85,8 +85,8 @@ namespace DisplayXR
         /// declined in <see cref="Initialize"/> (no runtime, no native plug-in, an editor
         /// setup the provider cannot run in) or <see cref="StopAfterSessionEnded"/> stopped
         /// the subsystem after the session ended. A plain Stop → Start, such as the editor's
-        /// dock / undock switch, leaves it alone. Cleared when XR initialises again and when
-        /// Play is entered. <see cref="DisplayXRDisplay"/> reads it to frame its virtual
+        /// dock / undock switch, leaves it alone. Cleared when XR initialises or starts again
+        /// (an app may restart it with StartSubsystems() after a loss) and when Play is entered. <see cref="DisplayXRDisplay"/> reads it to frame its virtual
         /// display in 2D (#256), and to undo that if XR comes back.
         /// </summary>
         internal static bool RunningIn2D { get; private set; }
@@ -331,6 +331,10 @@ namespace DisplayXR
             }
             DisplayXRProviderDriver.EnsureInstance();
             SubsystemRunning = true;
+            // XR runs again, also when an app restarted it with StartSubsystems() after
+            // a lost session (no new Initialize): leave the 2D fallback, so display-centric
+            // rigs move back onto their display plane.
+            RunningIn2D = false;
             s_Started = this;
             DisplayXRCompanionSubsystems.RaiseStarted();
             return true;
