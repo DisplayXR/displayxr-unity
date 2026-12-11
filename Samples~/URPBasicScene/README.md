@@ -36,8 +36,8 @@ fall back to mono.
 3. Open `Assets/Samples/DisplayXR/<version>/URP Basic Scene/URPBasicScene.unity`.
 4. Set `XR_RUNTIME_JSON` (with no 3D panel, sim_display is the automatic fallback; `SIM_DISPLAY_OUTPUT=sbs` optionally picks the sim output format).
 5. Enter Play Mode — left/right eye matrices should differ (visible parallax
-   on the cubes); toggle `logEyeTracking` on the rig to confirm the per-frame
-   stereo callback is firing.
+   on the cubes); toggle `logEyeTracking` on the rig to see the tracked eye
+   positions in the Console.
 
 To try the display-centric rig instead, swap `DisplayXRCamera` on the Main Camera
 for `DisplayXRDisplay`.

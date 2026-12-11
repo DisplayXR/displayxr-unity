@@ -57,6 +57,14 @@ if [ "${1:-}" = "--clean" ]; then
     rm -rf build-android
 fi
 
+# Downloads retry with backoff: Maven Central rate-limits CI runners (HTTP 429). curl's
+# --retry treats a timeout and HTTP 408 / 429 / 5xx as transient and waits 1, 2, 4, 8,
+# 16 s between tries (or what the server's Retry-After asks). Every file is still
+# checksum-verified after the download.
+fetch() {
+    curl -fsSL --retry 5 --retry-connrefused --connect-timeout 30 "$@"
+}
+
 # --- NDK --------------------------------------------------------------------
 NDK="${ANDROID_NDK_ROOT:-${ANDROID_NDK_HOME:-}}"
 if [ -z "$NDK" ]; then
@@ -81,9 +89,9 @@ if [ ! -f "$LOADER_SO" ]; then
     rm -rf "$LOADER_DIR"
     mkdir -p "$LOADER_DIR/extract"
     AAR="$LOADER_DIR/openxr_loader_for_android-${OPENXR_LOADER_VERSION}.aar"
-    curl -fsSL -o "$AAR" "$MAVEN/$OPENXR_LOADER_VERSION/openxr_loader_for_android-${OPENXR_LOADER_VERSION}.aar"
+    fetch -o "$AAR" "$MAVEN/$OPENXR_LOADER_VERSION/openxr_loader_for_android-${OPENXR_LOADER_VERSION}.aar"
     # Maven Central publishes a .sha1 next to every artifact; check it.
-    EXPECTED_SHA1="$(curl -fsSL "$MAVEN/$OPENXR_LOADER_VERSION/openxr_loader_for_android-${OPENXR_LOADER_VERSION}.aar.sha1" | tr -d '[:space:]' | cut -c1-40)"
+    EXPECTED_SHA1="$(fetch "$MAVEN/$OPENXR_LOADER_VERSION/openxr_loader_for_android-${OPENXR_LOADER_VERSION}.aar.sha1" | tr -d '[:space:]' | cut -c1-40)"
     if command -v sha1sum >/dev/null 2>&1; then
         ACTUAL_SHA1="$(sha1sum "$AAR" | cut -d' ' -f1)"
     else
@@ -125,7 +133,7 @@ if [ ! -f "$QL_SO" ]; then
     rm -rf "$QL_DIR"
     mkdir -p "$QL_DIR/extract"
     QL_AAR="$QL_DIR/DisplayXR-Client-${QUEUE_LOCK_RUNTIME_VERSION}.aar"
-    curl -fsSL -o "$QL_AAR" "$QUEUE_LOCK_URL"
+    fetch -o "$QL_AAR" "$QUEUE_LOCK_URL"
     if command -v sha256sum >/dev/null 2>&1; then
         QL_SHA="$(sha256sum "$QL_AAR" | cut -d' ' -f1)"
     else
