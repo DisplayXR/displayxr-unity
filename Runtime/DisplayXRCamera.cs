@@ -57,7 +57,9 @@ namespace DisplayXR
         [Tooltip("Keep depth constant as the convergence distance changes: the eye separation " +
                  "grows with the convergence distance (metersToVirtual = 1 / (invConvergenceDistance " +
                  "× nominal viewing distance)), so depth and head-motion parallax match the physical " +
-                 "display at any convergence distance. Off: the eyes keep their physical spacing " +
+                 "display at any convergence distance up to 1000 × the viewing distance (600 world units " +
+                 "at 0.6 m; the eyes are then ~63 m apart, the most they get). Further out, depth fades " +
+                 "toward infinite convergence. Off: the eyes keep their physical spacing " +
                  "(~63 mm) and depth fades as the convergence plane moves away. No effect at " +
                  "infinite convergence (0). With it on, a far convergence looks down slightly, at " +
                  "the true viewing angle, because the nominal eye also sits higher above the camera.\n\n" +
@@ -388,16 +390,17 @@ namespace DisplayXR
         /// <see cref="scaleDepthWithConvergence"/> is on: <c>1 / (invConvergenceDistance · N)</c>,
         /// N being the display's nominal viewing distance in metres. The camera rig's depth gain
         /// is <c>metersToVirtual · invConvergenceDistance · N</c> (XR_DXR_view_rig §3), so this
-        /// keeps it at 1, the physical display's depth, at any convergence distance. Mirrors
-        /// <c>ps_camera_rig_m2v</c> in the native provider. Returns 1 (physical eye spacing) at
-        /// infinite convergence or with no viewing distance.
-        /// <paramref name="invConvergenceDistance"/> in rig units gives the scale in rig units.
+        /// keeps it at 1, the physical display's depth, at any convergence distance. Capped at
+        /// <see cref="DisplayXRAutoConvergenceMath.MaxEyeScale"/> (reached at a convergence of
+        /// <c>MaxEyeScale · N</c>), and back to 1 (physical eye spacing) at infinite convergence
+        /// without a jump; 1 with no viewing distance. Mirrors <c>ps_camera_rig_m2v</c> in the
+        /// native provider: see <see cref="DisplayXRAutoConvergenceMath.EyeScaleForConvergence"/>.
+        /// Pass the convergence the provider gets, <c>invConvergenceDistance / lossyScale.y</c>,
+        /// for the scale in world units per metre, as the provider computes it.
         /// </summary>
         public static float EyeScaleForConvergence(float invConvergenceDistance, float nominalViewerZMeters)
         {
-            if (!(invConvergenceDistance > 1e-4f) || !(nominalViewerZMeters > 0f))
-                return 1f;
-            return 1f / (invConvergenceDistance * nominalViewerZMeters);
+            return DisplayXRAutoConvergenceMath.EyeScaleForConvergence(invConvergenceDistance, nominalViewerZMeters);
         }
 
 #if UNITY_EDITOR
@@ -482,12 +485,17 @@ namespace DisplayXR
             Gizmos.matrix = Matrix4x4.identity;
             if (!drawOutline) return;
 
-            // (#496) The eye scale the provider sends, in rig units (the gizmo works in the
-            // rig's local frame, so the rig's lossy scale is applied by TransformPoint).
-            float eyeScale = (scaleDepthWithConvergence && !parallel)
-                ? EyeScaleForConvergence(invConvergenceDistance,
+            // (#496) The eye scale the provider sends. It gets the convergence divided by the
+            // rig's lossy scale, so the scale (and its cap) is in world units per metre: m2v.
+            // The eye glyphs work in the rig's local frame (TransformPoint applies the rig's
+            // scale), so they take it in rig units, m2v / scale. The comfort volume's k already
+            // holds the baseline in rig units (ipd / scale), so it takes m2v itself.
+            float rigScale = Mathf.Max(transform.lossyScale.y, 1e-4f); // as the driver folds it
+            float m2v = (scaleDepthWithConvergence && !parallel)
+                ? EyeScaleForConvergence(invConvergenceDistance / rigScale,
                     info.isValid ? info.nominalViewerZ : DisplayXRGizmoHelpers.NOMINAL_VIEWER_Z_FALLBACK)
                 : 1f;
+            float eyeScale = (scaleDepthWithConvergence && !parallel) ? m2v / rigScale : 1f;
 
             // Comfort volume (#461): where content reaches the front / behind disparity
             // cap either side of the convergence plane. Approximate, authoring aid only.
@@ -496,7 +504,7 @@ namespace DisplayXR
             // Disparity is linear in the eye separation, so the eye scale folds into the IPD factor.
             if (DisplayXRGizmoHelpers.GetComfortCapsDegrees(this, out float capFrontDeg, out float capBehindDeg))
                 DisplayXRGizmoHelpers.DrawCameraComfortVolume(
-                    transform, fovDeg, aspect, parallel ? 0f : invConvergenceDistance, ipdFactor * eyeScale,
+                    transform, fovDeg, aspect, parallel ? 0f : invConvergenceDistance, ipdFactor * m2v,
                     capFrontDeg, capBehindDeg, info, winW_m, cam != null ? cam.farClipPlane : 1000f);
 
             Vector3 cBL = transform.TransformPoint(new Vector3(-hw, -hh, convergenceDist));

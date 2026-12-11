@@ -440,6 +440,68 @@ static class AutoConvergenceTests
         Check(M.BaselineInRigUnits(0.063f, 0f) == 0.063f && M.BaselineInRigUnits(0.063f, float.NaN) == 0.063f, "degenerate scale reads as 1");
     }
 
+    // (#496) Depth scaling: the rig's eye scale multiplies k, and the scale is capped and
+    // continuous (the provider's ps_camera_rig_m2v).
+    static void TestDepthScaling()
+    {
+        const float Nz = 0.6f, tanH = 1.0264f;
+        Check(M.EyeScaleForConvergence(0f, Nz) == 1f, "eye scale: 1 at infinite convergence");
+        Check(M.EyeScaleForConvergence(0.5f, 0f) == 1f && M.EyeScaleForConvergence(0.5f, float.NaN) == 1f,
+              "eye scale: 1 with no viewing distance");
+        Check(M.EyeScaleForConvergence(float.NaN, Nz) == 1f && M.EyeScaleForConvergence(-1f, Nz) == 1f,
+              "eye scale: 1 for a degenerate convergence");
+        Check(Near(M.EyeScaleForConvergence(1f / Nz, Nz), 1f, 1e-5f), "eye scale: 1 with the plane at the viewing distance");
+        Check(Near(M.EyeScaleForConvergence(0.25f, Nz), 1f / (0.25f * Nz), 1e-3f), "eye scale: 1 / (invd N) in the normal range");
+        float knee = 1f / (M.MaxEyeScale * Nz);
+        Check(Near(M.EyeScaleForConvergence(knee, Nz), M.MaxEyeScale, 0.5f), "eye scale: the cap is reached at a convergence of cap x N");
+        Check(Near(M.EyeScaleForConvergence(0.5f * knee, Nz), 0.5f * (M.MaxEyeScale + 1f), 0.5f), "eye scale: halfway back to 1 at half the knee");
+
+        // Capped and continuous over the whole range, including the provider's old 1e-4
+        // cut-off (where it used to jump from ~16700 to 1).
+        float maxSeen = 0f, maxStep = 0f, prev = M.EyeScaleForConvergence(0f, Nz);
+        for (int i = 1; i <= 200000; i++)
+        {
+            float invd = i * 1e-6f; // 0 .. 0.2 (5 m) in 1e-6 steps
+            float s = M.EyeScaleForConvergence(invd, Nz);
+            maxSeen = Math.Max(maxSeen, s);
+            maxStep = Math.Max(maxStep, Math.Abs(s - prev));
+            prev = s;
+        }
+        Check(maxSeen <= M.MaxEyeScale * 1.0001f, $"eye scale: never above the cap (max {maxSeen:F1})");
+        Check(maxStep < 2f, $"eye scale: no jump anywhere (largest step {maxStep:F3} per 1e-6 of invd)");
+        float a = M.EyeScaleForConvergence(0.99e-4f, Nz), b = M.EyeScaleForConvergence(1.01e-4f, Nz);
+        Check(Math.Abs(a - b) < 2f, $"eye scale: continuous across the old 1e-4 cut-off ({a:F1} vs {b:F1})");
+
+        // With depth scaling, content behind the plane at infinity keeps the same disparity
+        // whatever the convergence (the depth gain stays 1), while the fixed-baseline k let it
+        // fall as 1/convergence; the caps must see the scaled value.
+        float k = M.DisparityScale(0.063f, tanH);
+        float dNear = M.Disparity(k * M.EyeScaleForConvergence(1f / 2f, Nz), 1f, 1f / 2f, 0f);
+        float dFar = M.Disparity(k * M.EyeScaleForConvergence(1f / 200f, Nz), 1f, 1f / 200f, 0f);
+        Check(Near(dNear, dFar, Math.Abs(dNear) * 1e-3f), $"depth scaling: sky disparity independent of the convergence ({dNear:F5} vs {dFar:F5})");
+        float dFixed = M.Disparity(k, 1f, 1f / 200f, 0f);
+        Check(dFar > 50f * dFixed, "depth scaling: the fixed baseline under-estimated it ~300x at 200 m (regression guard)");
+        float capF = M.CapFractionFromDegrees(0.6f, Nz, 0.344f), capB = M.CapFractionFromDegrees(1.2f, Nz, 0.344f);
+        float qs = 1f / 50f, qn = 1f / 10f, qf = 0f; // plane at 50 m, content from 10 m to the sky
+        float fScaled = M.StrengthForCaps(k * M.EyeScaleForConvergence(qs, Nz), 1f, qs, qn, qf, capF, capB);
+        float fFixed = M.StrengthForCaps(k, 1f, qs, qn, qf, capF, capB);
+        Check(fScaled < 0.2f * fFixed, $"depth scaling: the caps cut the strength for the scaled eyes ({fScaled:F4} vs {fFixed:F4})");
+        float dCapped = M.Disparity(k * M.EyeScaleForConvergence(qs, Nz), fScaled, qs, qn);
+        Check(dCapped >= -capF * 1.0001f, "depth scaling: the near content is then inside the front cap");
+
+        // Rig scale: with depth scaling the picture does not depend on the rig's scale. The
+        // provider gets invd / scale, so the eye scale comes from that.
+        float qsRig = 0.25f, qnRig = 1f;
+        float dRef = 0f;
+        foreach (float scale in new[] { 0.1f, 1f, 10f })
+        {
+            float kRig = M.DisparityScale(M.BaselineInRigUnits(0.063f, scale), tanH) * M.EyeScaleForConvergence(qsRig / scale, Nz);
+            float d = M.Disparity(kRig, 1f, qsRig, qnRig);
+            if (scale == 0.1f) dRef = d;
+            Check(Near(d, dRef, Math.Abs(dRef) * 1e-3f), $"depth scaling, rig scale {scale}: same disparity ({d:F5} vs {dRef:F5})");
+        }
+    }
+
     // Finding 5d: a ceiling that moves between samples re-targets at once.
     static void TestRetargetAndFollowerHardening()
     {
@@ -611,6 +673,7 @@ static class AutoConvergenceTests
         TestExtremesReportedWhenHolding();
         TestGridAcceptance();
         TestRigScale();
+        TestDepthScaling();
         TestRetargetAndFollowerHardening();
         TestTwoSurfacePolicy();
         TestStrengthNeverPopsBack();
