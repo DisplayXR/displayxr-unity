@@ -67,6 +67,12 @@ namespace DisplayXR.Editor
                  "single-GPU Intel target; Discrete for maximum performance on a hybrid laptop.")]
         public DisplayXRGpuPreference.TargetGpu targetGpu = DisplayXRGpuPreference.TargetGpu.Discrete;
 
+        /// <summary>The help box shown under Target GPU in the inspector and in Project Settings.</summary>
+        internal const string TargetGpuMachineNote =
+            "Discrete or Integrated is pinned for the built exe on this machine only (Windows " +
+            "registry). On another PC, an installer must write the same UserGpuPreferences " +
+            "entry for the installed exe.";
+
         [Tooltip("DisplayXR shows a branded boot splash (logo on the zero-disparity " +
                  "plane) by default, replacing Unity's stock splash in standalone " +
                  "builds. Tick to OPT OUT — keep Unity's splash and skip the DisplayXR " +

@@ -310,10 +310,10 @@ namespace DisplayXR.Editor
 
         /// <summary>
         /// What the registered manifest at <paramref name="manifestPath"/> points at:
-        /// <paramref name="exePath"/> (<see cref="Registration.ThisExe"/>); another exe that
-        /// exists (<see cref="Registration.OtherApp"/>); or nothing usable, because its
-        /// exe_path names no file, is missing or is not a valid path, or the manifest cannot
-        /// be read or parsed (<see cref="Registration.Stale"/>).
+        /// <paramref name="exePath"/> (<see cref="Registration.ThisExe"/>); another exe, or
+        /// macOS .app, that exists (<see cref="Registration.OtherApp"/>); or nothing usable,
+        /// because its exe_path names nothing that exists, is missing or is not a valid path,
+        /// or the manifest cannot be read or parsed (<see cref="Registration.Stale"/>).
         /// <paramref name="registeredExe"/> is its exe_path, if any.
         /// </summary>
         private static Registration ClassifyRegistration(string manifestPath, string exePath, out string registeredExe)
@@ -324,10 +324,17 @@ namespace DisplayXR.Editor
                 var m = JsonUtility.FromJson<RegisteredManifestExe>(File.ReadAllText(manifestPath));
                 registeredExe = m != null ? m.exe_path : null;
                 if (string.IsNullOrEmpty(registeredExe)) return Registration.Stale;
-                if (string.Equals(Path.GetFullPath(registeredExe), Path.GetFullPath(exePath),
-                                  StringComparison.OrdinalIgnoreCase))
+                // Windows and macOS (default APFS) file systems ignore case; Linux ones do not.
+                var comparison = Application.platform == RuntimePlatform.WindowsEditor ||
+                                 Application.platform == RuntimePlatform.OSXEditor
+                    ? StringComparison.OrdinalIgnoreCase
+                    : StringComparison.Ordinal;
+                if (string.Equals(Path.GetFullPath(registeredExe), Path.GetFullPath(exePath), comparison))
                     return Registration.ThisExe;
-                return File.Exists(registeredExe) ? Registration.OtherApp : Registration.Stale;
+                // A macOS player is an .app bundle, which is a folder, not a file.
+                return File.Exists(registeredExe) || Directory.Exists(registeredExe)
+                    ? Registration.OtherApp
+                    : Registration.Stale;
             }
             catch (Exception)
             {
