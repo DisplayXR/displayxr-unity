@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.40.3] - 2026-12-11
+
 ### Fixed
 - **Register with DisplayXR no longer replaces another app's registration.** The registered manifest's file name in `%LOCALAPPDATA%\DisplayXR\apps\` comes from the app name only, and every build with **Register with DisplayXR** on overwrote a manifest of that name, and its icons, wherever its `exe_path` pointed: another app with the same name, the same app installed elsewhere (the DisplayXR Shell's "Browse for app" writes to the same folder), or a build in another folder. The build now refreshes the registration when it points at the exe being built (paths compared without case on Windows and macOS only), and replaces it, with a log line, when it is stale (the exe it names no longer exists, or the file cannot be read). When it points at another exe, or macOS `.app`, that exists, the build leaves it unchanged and logs a warning that says which exe it registers and how to replace it. Registration stays off by default.
 - **Log Eye Tracking printed nothing.** The `logEyeTracking` toggle on `DisplayXRCamera` / `DisplayXRDisplay` has not been read since the provider-only release (2.0.0), so the `[DisplayXR] Eyes: ...` line the README and quick-start guide show never appeared. The active rig now logs it again while the provider runs: the eye positions the provider renders with (Unity world space, `DisplayXRProvider.TryGetViewerEyes`) and whether a face is tracked, twice a second rather than every frame. When both eyes are at one point (IPD factor 0, no tracked viewer, or no views located yet), the line gives that point as `L=R=(x, y, z)` and says so.
