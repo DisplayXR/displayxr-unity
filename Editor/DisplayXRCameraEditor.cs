@@ -44,8 +44,9 @@ namespace DisplayXR.Editor
 
             DrawDisplayInfoBox();
 
+            // Section titles come from the fields' [Header] attributes, which PropertyField
+            // draws. Add a LabelField only for a section whose first field has no [Header].
             EditorGUILayout.Space();
-            EditorGUILayout.LabelField("Stereo Tunables", EditorStyles.boldLabel);
 
             EditorGUILayout.PropertyField(m_IpdFactor,
                 new GUIContent("IPD Factor", "Scales inter-eye distance. 1.0 = natural."));
@@ -53,7 +54,6 @@ namespace DisplayXR.Editor
                 new GUIContent("Parallax Factor", "Scales eye offset from viewing center."));
 
             EditorGUILayout.Space();
-            EditorGUILayout.LabelField("Convergence", EditorStyles.boldLabel);
 
             EditorGUILayout.PropertyField(m_InvConvergenceDistance,
                 new GUIContent("Inv. Convergence Distance",
@@ -116,7 +116,6 @@ namespace DisplayXR.Editor
                     MessageType.Info);
 
             EditorGUILayout.Space();
-            EditorGUILayout.LabelField("Rendering", EditorStyles.boldLabel);
             EditorGUILayout.PropertyField(m_ForegroundOnlyClip,
                 new GUIContent("Foreground Only Clip",
                     "For transparent overlays: clip each view at the convergence plane, so only " +

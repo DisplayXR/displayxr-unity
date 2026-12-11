@@ -65,6 +65,7 @@ namespace DisplayXR
                  "to keep the old fading depth. (#496)")]
         public bool scaleDepthWithConvergence = true;
 
+        [Header("Rendering")]
         [Tooltip("Foreground-only render: clip each view at the convergence distance " +
                  "(1/invConvergenceDistance). Geometry past the convergence plane is " +
                  "clipped. Single convergence is shared by all views, so per-view fars " +
@@ -77,8 +78,6 @@ namespace DisplayXR
                  "the right place). Against a runtime without XR_DXR_depth_budget, or " +
                  "an opaque session, the clip stays exactly on the convergence plane.")]
         public bool foregroundOnlyClip = false;
-
-        [Header("Rendering")]
 
         [Tooltip("Post-process FXAA on the eye render target. Unity drops MSAA on the XR " +
                  "eye RT (submits sampleCount=1 and its resolve loses fractional alpha), so " +
