@@ -15,6 +15,7 @@ namespace DisplayXR.Editor
         private SerializedProperty m_InvConvergenceDistance;
         private SerializedProperty m_ScaleDepthWithConvergence;
         private SerializedProperty m_AuthoredFov;
+        private SerializedProperty m_ForegroundOnlyClip;
         private SerializedProperty m_PostProcessAntiAliasing;
         private SerializedProperty m_LogEyeTracking;
 
@@ -26,6 +27,7 @@ namespace DisplayXR.Editor
             m_InvConvergenceDistance = serializedObject.FindProperty("invConvergenceDistance");
             m_ScaleDepthWithConvergence = serializedObject.FindProperty("scaleDepthWithConvergence");
             m_AuthoredFov = serializedObject.FindProperty("m_AuthoredFov");
+            m_ForegroundOnlyClip = serializedObject.FindProperty("foregroundOnlyClip");
             m_PostProcessAntiAliasing = serializedObject.FindProperty("postProcessAntiAliasing");
             m_LogEyeTracking = serializedObject.FindProperty("logEyeTracking");
         }
@@ -115,6 +117,12 @@ namespace DisplayXR.Editor
 
             EditorGUILayout.Space();
             EditorGUILayout.LabelField("Rendering", EditorStyles.boldLabel);
+            EditorGUILayout.PropertyField(m_ForegroundOnlyClip,
+                new GUIContent("Foreground Only Clip",
+                    "For transparent overlays: clip each view at the convergence plane, so only " +
+                    "what is in front of the screen is drawn. No effect at infinite convergence. " +
+                    "Built-in pipeline and URP only; on URP it also needs the clip pass " +
+                    "(DisplayXR > Setup URP Foreground Clip)."));
             EditorGUILayout.PropertyField(m_PostProcessAntiAliasing,
                 new GUIContent("Post-Process AA (FXAA)",
                     "Unity drops MSAA on the XR eye RT, so silhouettes alias. " +

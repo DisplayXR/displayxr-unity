@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Foreground Only Clip was missing from the rig inspectors.** `DisplayXRCamera.foregroundOnlyClip` and `DisplayXRDisplay.foregroundOnlyClip` were serialized fields, but the custom inspectors for both rigs did not draw them, so the option the docs and Project Validation tell transparent-overlay apps to tick could only be set from code or the Debug inspector. Both inspectors now show **Foreground Only Clip** in the Rendering section.
+
 ## [2.40.0] - 2026-12-09
 
 ### Added
