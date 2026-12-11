@@ -35,6 +35,7 @@ namespace DisplayXR
         [Tooltip("Virtual display height in meters. 0 = use physical display height.")]
         public float virtualDisplayHeight = 0f;
 
+        [Header("Rendering")]
         [Tooltip("Foreground-only render: clip each view at its own |eye.z|*m2v " +
                  "(i.e. the per-view distance from eye to display plane). Geometry " +
                  "past the display plane is clipped automatically. N-view safe — " +
@@ -47,8 +48,6 @@ namespace DisplayXR
                  "the right place). Against a runtime without XR_DXR_depth_budget, or " +
                  "an opaque session, the clip stays exactly on the plane.")]
         public bool foregroundOnlyClip = false;
-
-        [Header("Rendering")]
 
         [Tooltip("Post-process FXAA on the eye render target. Unity drops MSAA on the XR " +
                  "eye RT (submits sampleCount=1 and its resolve loses fractional alpha), so " +

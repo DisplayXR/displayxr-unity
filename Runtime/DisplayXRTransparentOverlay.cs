@@ -1000,6 +1000,19 @@ namespace DisplayXR
 #if UNITY_STANDALONE_LINUX && !UNITY_EDITOR
         bool m_LinuxNativeMissing;
 
+        void EndLinuxDrag()
+        {
+            if (m_LinuxNativeMissing) return;
+            try
+            {
+                DisplayXRNative.displayxr_linux_drag_window(0);
+            }
+            catch (Exception e) when (e is EntryPointNotFoundException || e is DllNotFoundException)
+            {
+                m_LinuxNativeMissing = true;
+            }
+        }
+
         // (#332) Linux transparent overlay: click-through + right-drag move.
         //
         // Unity's window is the one that takes input here (the weave overlay above
@@ -1205,6 +1218,14 @@ namespace DisplayXR
             {
                 DisplayXRNative.displayxr_macos_configure_unity_nswindow(0);
             }
+#elif UNITY_STANDALONE_LINUX && !UNITY_EDITOR
+            // Linux renders and reads back the same silhouette mask as Windows
+            // (LinuxClickThroughAndDrag), so it releases it the same way: render
+            // targets, materials, command buffer, a readback still in flight, and the
+            // native mask (a NULL mask gives the whole window its input back). A
+            // right-drag in progress only ends on a released-button call, so make it.
+            EndLinuxDrag();
+            ReleaseHitMaskResources();
 #endif
             // Fire trailing exit so handlers can clean up.
             if (m_HoverRenderer != null)
@@ -2046,7 +2067,18 @@ namespace DisplayXR
             // region path for the next hit_rect push).
 #if UNITY_STANDALONE_WIN || (UNITY_STANDALONE_LINUX && !UNITY_EDITOR)
             if (!Application.isEditor)
-                DisplayXRNative.displayxr_set_overlay_hit_mask(IntPtr.Zero, 0, 0, 0, 0);
+            {
+                // A native binary without the export (an older Linux .so) has no mask to
+                // drop. Swallow that here: OnDisable calls this and must still go on to its
+                // pointer-exit event and camera restore.
+                try
+                {
+                    DisplayXRNative.displayxr_set_overlay_hit_mask(IntPtr.Zero, 0, 0, 0, 0);
+                }
+                catch (Exception e) when (e is EntryPointNotFoundException || e is DllNotFoundException)
+                {
+                }
+            }
 #endif
             // Drop the rear-depth-budget mask too, or the runtime keeps judging the
             // desktop behind a silhouette that is no longer being drawn. It ages out

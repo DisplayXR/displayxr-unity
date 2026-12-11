@@ -730,8 +730,64 @@ namespace DisplayXR
         [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
         public static extern uint dxr_prov_get_mode_count();
 
-        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
-        public static extern int dxr_prov_get_mode_info(uint index, out ModeInfo info);
+        /// <summary>
+        /// Rendering mode <paramref name="index"/>. The name is the runtime's UTF-8 string,
+        /// decoded as UTF-8 (the ByValTStr on <see cref="ModeInfo"/> would decode it with the
+        /// ANSI code page).
+        /// </summary>
+        public static int dxr_prov_get_mode_info(uint index, out ModeInfo info)
+        {
+            int rc = dxr_prov_get_mode_info_native(index, out ModeInfoNative n);
+            info = new ModeInfo
+            {
+                modeIndex = n.modeIndex,
+                viewCount = n.viewCount,
+                tileColumns = n.tileColumns, tileRows = n.tileRows,
+                viewWidthPx = n.viewWidthPx, viewHeightPx = n.viewHeightPx,
+                viewScaleX = n.viewScaleX, viewScaleY = n.viewScaleY,
+                hardwareDisplay3D = n.hardwareDisplay3D,
+                isActive = n.isActive,
+                isRequestable = n.isRequestable,
+                name = FromUtf8Z(n.name),
+            };
+            return rc;
+        }
+
+        // DxrProvModeInfo as native lays it out, with the name as raw bytes.
+        [StructLayout(LayoutKind.Sequential)]
+        struct ModeInfoNative
+        {
+            public uint modeIndex;
+            public uint viewCount;
+            public uint tileColumns, tileRows;
+            public uint viewWidthPx, viewHeightPx;
+            public float viewScaleX, viewScaleY;
+            public int hardwareDisplay3D;
+            public int isActive;
+            public int isRequestable;
+            [MarshalAs(UnmanagedType.ByValArray, SizeConst = 64)] public byte[] name;
+        }
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl, EntryPoint = "dxr_prov_get_mode_info")]
+        static extern int dxr_prov_get_mode_info_native(uint index, out ModeInfoNative info);
+
+        // NUL-terminated UTF-8 in and out, as DisplayXRDesktop and DisplayXRMcp pass strings:
+        // a marshalled .NET string uses the ANSI code page on Windows.
+        static byte[] Utf8Z(string s)
+        {
+            if (s == null) return null;
+            int n = System.Text.Encoding.UTF8.GetByteCount(s);
+            var b = new byte[n + 1];
+            System.Text.Encoding.UTF8.GetBytes(s, 0, s.Length, b, 0);
+            return b;
+        }
+
+        static string FromUtf8Z(byte[] b)
+        {
+            if (b == null) return "";
+            int n = System.Array.IndexOf(b, (byte)0);
+            return System.Text.Encoding.UTF8.GetString(b, 0, n < 0 ? b.Length : n);
+        }
 
         [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
         public static extern uint dxr_prov_get_active_mode_index();
@@ -798,9 +854,16 @@ namespace DisplayXR
 
         // ---- Atlas capture (XR_DXR_atlas_capture, #140) ----------------------
 
-        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
-        public static extern int dxr_prov_capture_atlas(
-            [MarshalAs(UnmanagedType.LPStr)] string pathPrefix, int stage);
+        /// <summary>
+        /// Ask the runtime to write its atlas to <c>&lt;pathPrefix&gt;_atlas_*.png</c>. The prefix
+        /// goes to the runtime as UTF-8, as every OpenXR string does: marshalled as LPStr
+        /// (the ANSI code page) a path with non-ASCII characters was mangled.
+        /// </summary>
+        public static int dxr_prov_capture_atlas(string pathPrefix, int stage) =>
+            dxr_prov_capture_atlas_utf8(Utf8Z(pathPrefix), stage);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl, EntryPoint = "dxr_prov_capture_atlas")]
+        static extern int dxr_prov_capture_atlas_utf8(byte[] pathPrefixUtf8, int stage);
 
         // ---- Event consumption (atomic read-and-clear) -----------------------
 

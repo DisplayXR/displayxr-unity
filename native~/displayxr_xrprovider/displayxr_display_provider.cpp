@@ -173,6 +173,24 @@ static bool                   s_woven_tex_created = false;
 #ifdef _WIN32
 static ID3D12CommandAllocator   *s_mblit_alloc = nullptr;
 static ID3D12GraphicsCommandList *s_mblit_list = nullptr;
+// (#507) The mirror target's D3D12 resource, resolved once and reused. In the editor Unity calls
+// BlitToMirrorViewRenderTarget on a thread that is neither the main nor the render thread, and
+// TextureFromRenderBuffer on the Game view's target from there logs "Back buffer can only be
+// retrieved on the gfx worker thread!" on every call (100+ a second), although it returns the
+// right resource. The render buffer pointer stays the same while the Game view keeps its size; a
+// resize keeps the pointer but swaps the resource, so the key is the pointer AND the size. The
+// cache holds its own reference, so a resource Unity drops is never used after it is freed, and
+// one Unity no longer holds (only our reference left) is resolved again. One log line per resize
+// is left. DISPLAYXR_PROV_MIRROR_RT_CACHE=0 resolves it on every call, as before.
+static void           *s_mrt_rb  = nullptr;
+static uint16_t        s_mrt_w   = 0, s_mrt_h = 0;
+static ID3D12Resource *s_mrt_res = nullptr; // AddRef'd by us
+static void mirror_rt_cache_drop()
+{
+	if (s_mrt_res) { s_mrt_res->Release(); s_mrt_res = nullptr; }
+	s_mrt_rb = nullptr;
+	s_mrt_w = s_mrt_h = 0;
+}
 // (#480) D3D12 mirror copy (woven -> TYPELESS sRGB-viewable copy for Unity's own blit). A
 // small ring of allocators, each reused only once the frame that used it has completed.
 #define PROV_MCOPY_RING 4
@@ -1703,6 +1721,7 @@ GfxStop(UnitySubsystemHandle handle, void *userData)
 #ifdef _WIN32
 	if (s_mblit_list)  { s_mblit_list->Release();  s_mblit_list  = nullptr; }
 	if (s_mblit_alloc) { s_mblit_alloc->Release(); s_mblit_alloc = nullptr; }
+	mirror_rt_cache_drop(); // (#507)
 	if (s_mcopy_list)  { s_mcopy_list->Release();  s_mcopy_list  = nullptr; } // (#480)
 	for (int i = 0; i < PROV_MCOPY_RING; i++) {
 		if (s_mcopy_alloc[i]) { s_mcopy_alloc[i]->Release(); s_mcopy_alloc[i] = nullptr; }
@@ -2956,6 +2975,42 @@ static UnityXRRenderTextureId gvstamp_query_tex_id(int32_t cx, int32_t cy, int32
 	return (UnityXRRenderTextureId)id;
 }
 
+// (#507) The mirror target's resource: from the cache while the render buffer and its size are
+// unchanged and Unity still holds the resource, otherwise resolved again (see s_mrt_res).
+template <typename Iface>
+static ID3D12Resource *mirror_rt_resource(Iface *gfx, const UnityXRMirrorViewRenderTargetDescriptor *d)
+{
+	static int s_cache_env = -1;
+	if (s_cache_env < 0) {
+		const char *e = getenv("DISPLAYXR_PROV_MIRROR_RT_CACHE");
+		s_cache_env = (e && e[0] == '0') ? 0 : 1; // default ON
+	}
+	if (!s_cache_env) return gfx->TextureFromRenderBuffer(d->rtNative);
+	if (s_mrt_res && s_mrt_rb == (void *)d->rtNative &&
+	    s_mrt_w == d->rtScaledWidth && s_mrt_h == d->rtScaledHeight) {
+		// AddRef returns the count with the probe's own reference: ours + the probe + Unity's.
+		// 2 means Unity has let the resource go (resized or recreated at the same size).
+		const ULONG refs = s_mrt_res->AddRef();
+		s_mrt_res->Release();
+		if (refs > 2) return s_mrt_res;
+	}
+	mirror_rt_cache_drop();
+	ID3D12Resource *rt = gfx->TextureFromRenderBuffer(d->rtNative); // not AddRef'd by Unity
+	if (rt) {
+		rt->AddRef();
+		s_mrt_res = rt;
+		s_mrt_rb = (void *)d->rtNative;
+		s_mrt_w = d->rtScaledWidth;
+		s_mrt_h = d->rtScaledHeight;
+		const D3D12_RESOURCE_DESC rd = rt->GetDesc();
+		char b[200];
+		snprintf(b, sizeof(b), "[DisplayXR-PROV] native mirror: target resolved (%ux%u, resource %llux%u, format %d)\n",
+		         (unsigned)d->rtScaledWidth, (unsigned)d->rtScaledHeight, (unsigned long long)rd.Width, rd.Height, (int)rd.Format);
+		prov_log(b);
+	}
+	return rt;
+}
+
 static UnitySubsystemErrorCode UNITY_INTERFACE_API
 MainBlitToMirrorViewRenderTarget(UnitySubsystemHandle handle, void *userData,
                                  const UnityXRMirrorViewBlitInfo info)
@@ -3012,11 +3067,11 @@ MainBlitToMirrorViewRenderTarget(UnitySubsystemHandle handle, void *userData,
 	DxrExecuteCommandListFn execute = nullptr;
 	if (IUnityGraphicsD3D12v8 *v8 = s_ifaces->Get<IUnityGraphicsD3D12v8>()) {
 		dev = v8->GetDevice();
-		rt = v8->TextureFromRenderBuffer(info.mirrorRtDesc->rtNative);
+		rt = mirror_rt_resource(v8, info.mirrorRtDesc); // (#507)
 		execute = v8->ExecuteCommandList;
 	} else if (IUnityGraphicsD3D12v7 *v7 = s_ifaces->Get<IUnityGraphicsD3D12v7>()) {
 		dev = v7->GetDevice();
-		rt = v7->TextureFromRenderBuffer(info.mirrorRtDesc->rtNative);
+		rt = mirror_rt_resource(v7, info.mirrorRtDesc); // (#507)
 		execute = v7->ExecuteCommandList;
 		static bool v7_logged = false;
 		if (!v7_logged) { v7_logged = true;
