@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Register with DisplayXR no longer replaces another app's registration.** The registered manifest's file name in `%LOCALAPPDATA%\DisplayXR\apps\` comes from the app name only, and every build with **Register with DisplayXR** on overwrote a manifest of that name, and its icons, wherever its `exe_path` pointed: another app with the same name, the same app installed elsewhere (the DisplayXR Shell's "Browse for app" writes to the same folder), or a build in another folder. The build now refreshes the registration only when it already points at the exe being built; otherwise it leaves the file unchanged and logs a warning that says which exe it registers and how to replace it. Registration stays off by default.
+
+### Changed
+- **Target GPU: the tooltip and the build log say the GPU preference applies to the build machine only.** The per-exe `HKCU\Software\Microsoft\DirectX\UserGpuPreferences` entry is written on the machine that builds and does not travel with the build. On another PC an installer must write the same entry for the installed exe, or Windows picks Unity's GPU there; the plug-in still points the runtime at the GPU Unity is on, so the two do not diverge.
+
 ## [2.40.0] - 2026-12-09
 
 ### Added

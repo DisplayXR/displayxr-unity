@@ -129,7 +129,9 @@ namespace DisplayXR.Editor
             EditorGUILayout.LabelField("Distribution", EditorStyles.boldLabel);
             EditorGUILayout.PropertyField(registerWithDisplayXR, new GUIContent("Register with DisplayXR",
                 "Also write a registered manifest to %LOCALAPPDATA%\\DisplayXR\\apps\\ so DisplayXR-compatible " +
-                "workspace controllers (including the DisplayXR Shell) discover this build without needing it under Program Files."));
+                "workspace controllers (including the DisplayXR Shell) discover this build without needing it under Program Files. " +
+                "This registers the build on the machine that builds it. A registration of the same name that points at " +
+                "another exe is left unchanged (the build logs a warning)."));
 
             EditorGUILayout.Space();
 
