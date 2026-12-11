@@ -6938,12 +6938,15 @@ static bool ps_next_event(XrEventDataBuffer *ev)
 }
 
 // Never stops the session from inside the loop: it holds s_poll_mx, which session stop takes.
+// Stops reading as soon as the session is no longer running (a loss or EXITING handled
+// below clears s_ps.running): the events still queued behind it would otherwise make more
+// calls on a session or instance that is gone before the C# driver tears it down.
 void dxr_prov_poll_events(void)
 {
 	if (!s_ps.running || !s_ps.pfn_poll_event) return;
 	std::lock_guard<std::mutex> lk(s_poll_mx);
 	XrEventDataBuffer ev = {XR_TYPE_EVENT_DATA_BUFFER};
-	while (ps_next_event(&ev)) {
+	while (s_ps.running && ps_next_event(&ev)) {
 		// An agent called one of the app's MCP tools: queued for the C# main thread.
 		if (dxr_mcp_handle_event(&ev)) { ev = {XR_TYPE_EVENT_DATA_BUFFER}; continue; }
 		// Desktop-control action results + consent changes: queued for the C# main thread.

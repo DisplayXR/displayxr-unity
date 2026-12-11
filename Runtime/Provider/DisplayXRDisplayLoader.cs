@@ -85,11 +85,29 @@ namespace DisplayXR
         /// declined in <see cref="Initialize"/> (no runtime, no native plug-in, an editor
         /// setup the provider cannot run in) or <see cref="StopAfterSessionEnded"/> stopped
         /// the subsystem after the session ended. A plain Stop → Start, such as the editor's
-        /// dock / undock switch, leaves it alone. Cleared when XR initialises or starts again
-        /// (an app may restart it with StartSubsystems() after a loss) and when Play is entered. <see cref="DisplayXRDisplay"/> reads it to frame its virtual
-        /// display in 2D (#256), and to undo that if XR comes back.
+        /// dock / undock switch, leaves it alone. Cleared once a session runs again (an app
+        /// may restart XR with StartSubsystems() after a loss; a start whose session never
+        /// comes up stays in 2D) and when Play is entered. <see cref="DisplayXRDisplay"/>
+        /// reads it to frame its virtual display in 2D (#256), and to undo that if XR comes
+        /// back.
         /// </summary>
         internal static bool RunningIn2D { get; private set; }
+
+        /// <summary>The driver saw a session running: XR is back, leave the 2D fallback.</summary>
+        internal static void OnSessionRunning() => RunningIn2D = false;
+
+        // The URP foreground clip (DisplayXR/ForegroundClipURP) reads these globals, and only
+        // the active rig writes them, while the driver runs. Once XR stops, their last armed
+        // values would keep the full-screen pass clipping Unity's 2D view at the old display
+        // plane, so Stop disarms them (#502). The rig re-arms them when XR runs again.
+        static readonly int s_ForegroundFarId = Shader.PropertyToID("_DXRForegroundFar");
+        static readonly int s_RearOffsetId = Shader.PropertyToID("_DXRRearOffset");
+
+        static void DisarmForegroundClip()
+        {
+            Shader.SetGlobalVector(s_ForegroundFarId, Vector4.zero);
+            Shader.SetGlobalVector(s_RearOffsetId, Vector4.zero);
+        }
 
         // Enter Play Mode with domain reload off keeps statics: start every Play in 3D.
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
@@ -114,10 +132,10 @@ namespace DisplayXR
 
         public override bool Initialize()
         {
-            // Any decline below leaves Unity rendering in 2D; a success clears an earlier
-            // fallback (XR initialised again after a lost session).
+            // Any decline below leaves Unity rendering in 2D. A success does not clear an
+            // earlier fallback: that waits until a session actually runs (OnSessionRunning).
             bool ok = InitializeProvider();
-            RunningIn2D = !ok;
+            if (!ok) RunningIn2D = true;
             return ok;
         }
 
@@ -313,10 +331,10 @@ namespace DisplayXR
             }
             DisplayXRProviderDriver.EnsureInstance();
             SubsystemRunning = true;
-            // XR runs again, also when an app restarted it with StartSubsystems() after
-            // a lost session (no new Initialize): leave the 2D fallback, so display-centric
-            // rigs move back onto their display plane.
-            RunningIn2D = false;
+            // RunningIn2D stays as it is: after a lost session an app may restart XR with
+            // StartSubsystems() while the runtime is still gone, and the native start then
+            // fails on the graphics thread with the view still 2D. The driver clears it once
+            // a session runs (OnSessionRunning), and display-centric rigs move back then.
             s_Started = this;
             DisplayXRCompanionSubsystems.RaiseStarted();
             return true;
@@ -328,6 +346,7 @@ namespace DisplayXR
             if (s_Started == this) s_Started = null;
             DisplayXRCompanionSubsystems.RaiseStopped();
             DisplayXRProviderDriver.DestroyInstance();
+            DisarmForegroundClip();
             if (InputSubsystem != null) StopSubsystem<XRInputSubsystem>();
             StopSubsystem<XRDisplaySubsystem>();
             return true;
