@@ -6,6 +6,9 @@
 // as Program.cs; run from its Main.
 
 using System;
+using System.Globalization;
+using System.IO;
+using System.Text.RegularExpressions;
 using DisplayXR;
 using M = DisplayXR.DisplayXRAutoConvergenceMath;
 
@@ -502,6 +505,48 @@ static class AutoConvergenceTests
         }
     }
 
+    // (#516) The eye scale applies only on a runtime with XR_DXR_view_rig spec 3
+    // (metersToVirtual); 0 = not known yet.
+    static void TestEyeScaleNeedsViewRigV3()
+    {
+        Check(M.RuntimeAppliesEyeScale(0), "eye scale: an unknown view_rig version counts as applied");
+        Check(!M.RuntimeAppliesEyeScale(1) && !M.RuntimeAppliesEyeScale(2), "eye scale: view_rig spec 1 and 2 keep the physical spacing");
+        Check(M.RuntimeAppliesEyeScale(3) && M.RuntimeAppliesEyeScale(5), "eye scale: view_rig spec 3 and later apply it");
+    }
+
+    // (#516) The provider computes the same eye scale natively (ps_camera_rig_m2v): its cap
+    // and minimum view_rig version must be the C# ones.
+    static void TestNativeEyeScaleConstantsMatch()
+    {
+        string root = FindRepoRoot();
+        if (root == null)
+        {
+            Console.WriteLine("note: repo root not found, skipped the native eye-scale constant checks");
+            return;
+        }
+        string src = File.ReadAllText(Path.Combine(root, "native~", "displayxr_xrprovider", "displayxr_provider_session.cpp"));
+        Match cap = Regex.Match(src, @"#define\s+PS_CAMERA_RIG_M2V_MAX\s+([0-9.]+)f?\b");
+        Check(cap.Success && float.Parse(cap.Groups[1].Value, CultureInfo.InvariantCulture) == M.MaxEyeScale,
+              "native PS_CAMERA_RIG_M2V_MAX equals MaxEyeScale (" + (cap.Success ? cap.Groups[1].Value : "not found") + ")");
+        Match ver = Regex.Match(src, @"#define\s+PS_CAMERA_RIG_M2V_MIN_VIEW_RIG_VERSION\s+([0-9]+)\b");
+        Check(ver.Success && uint.Parse(ver.Groups[1].Value, CultureInfo.InvariantCulture) == M.MinViewRigVersionForEyeScale,
+              "native PS_CAMERA_RIG_M2V_MIN_VIEW_RIG_VERSION equals MinViewRigVersionForEyeScale (" +
+              (ver.Success ? ver.Groups[1].Value : "not found") + ")");
+    }
+
+    static string FindRepoRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null)
+        {
+            if (File.Exists(Path.Combine(dir.FullName, "package.json")) &&
+                Directory.Exists(Path.Combine(dir.FullName, "native~")))
+                return dir.FullName;
+            dir = dir.Parent;
+        }
+        return null;
+    }
+
     // Finding 5d: a ceiling that moves between samples re-targets at once.
     static void TestRetargetAndFollowerHardening()
     {
@@ -674,6 +719,8 @@ static class AutoConvergenceTests
         TestGridAcceptance();
         TestRigScale();
         TestDepthScaling();
+        TestEyeScaleNeedsViewRigV3();
+        TestNativeEyeScaleConstantsMatch();
         TestRetargetAndFollowerHardening();
         TestTwoSurfacePolicy();
         TestStrengthNeverPopsBack();

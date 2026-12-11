@@ -701,6 +701,15 @@ namespace DisplayXR
         public static extern void dxr_prov_set_camera_depth_scaling(int enabled);
 
         /// <summary>
+        /// (#516) The <c>XR_DXR_view_rig</c> spec version the runtime advertises: 0 when it does
+        /// not, or with no session (session start and stop reset it). The camera rig's eye scale
+        /// (metersToVirtual) is spec 3. Absent from older native binaries
+        /// (EntryPointNotFoundException).
+        /// </summary>
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern uint dxr_prov_view_rig_version();
+
+        /// <summary>
         /// Push the rig (scene/parent) pose in Unity world coords; the native side
         /// converts to OpenXR. enabled=0 reverts to identity.
         /// </summary>

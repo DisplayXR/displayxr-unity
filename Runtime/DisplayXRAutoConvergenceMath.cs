@@ -515,6 +515,23 @@ namespace DisplayXR
         /// at most this many times their physical spacing apart (about 63 m).</summary>
         public const float MaxEyeScale = 1000f;
 
+        /// <summary>(#516) The first <c>XR_DXR_view_rig</c> spec version with
+        /// <c>XrCameraRigDXR.metersToVirtual</c>. An older runtime ignores the field and keeps
+        /// the physical eye spacing, so the eye scale is 1 there. Same as
+        /// <c>PS_CAMERA_RIG_M2V_MIN_VIEW_RIG_VERSION</c> in the native provider.</summary>
+        public const uint MinViewRigVersionForEyeScale = 3;
+
+        /// <summary>
+        /// (#516) Whether a runtime advertising <c>XR_DXR_view_rig</c> spec
+        /// <paramref name="viewRigVersion"/> applies the camera rig's eye scale. 0 means not
+        /// known (no session yet, or a native binary without the query) and counts as yes, so
+        /// the Edit Mode gizmo shows what the option does.
+        /// </summary>
+        public static bool RuntimeAppliesEyeScale(uint viewRigVersion)
+        {
+            return viewRigVersion == 0 || viewRigVersion >= MinViewRigVersionForEyeScale;
+        }
+
         /// <summary>
         /// (#496) The camera rig's eye scale, <c>XrCameraRigDXR.metersToVirtual</c>, when the
         /// rig scales depth with convergence (<c>DisplayXRCamera.scaleDepthWithConvergence</c>).

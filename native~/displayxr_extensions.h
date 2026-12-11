@@ -665,9 +665,11 @@ typedef struct XrCameraRigDXR {
     float convergenceDiopters; // 1/m to the convergence plane; 0 = infinity
     float verticalFov;        // radians, full vertical angle
     float metersToVirtual;    // meters->world scale on the eye; 0/unset = 1.0 (spec v3).
-                              // The plugin already folds scene scale into
-                              // convergenceDiopters (/ssz), so it passes 1.0 here to
-                              // keep the runtime's pre-v3 (1 unit = 1 m) behavior.
+                              // The plugin folds scene scale into convergenceDiopters
+                              // (/ssz) and passes 1.0 here (1 unit = 1 m) unless the
+                              // rig scales depth with convergence (#496): then
+                              // 1 / (convergenceDiopters * N), capped, see
+                              // ps_camera_rig_m2v.
 } XrCameraRigDXR;
 
 // Raw rig inputs for the locate, filled by the runtime. Chain on XrViewState::next.
