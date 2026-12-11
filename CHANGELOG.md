@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Linux transparent overlay kept its click-through mask after it was disabled.** `OnDisable` released the hit-mask render targets, materials, command buffer, pending readback and native input mask on Windows only. On Linux they stayed allocated, and the window kept its last click-through shape, after the overlay was disabled or destroyed. Linux now releases them the same way, which also hands the whole window its input back, and ends a right-drag that was still in progress.
+- **Atlas capture to a path with non-ASCII characters.** `dxr_prov_capture_atlas` passed its path prefix in the ANSI code page; the runtime reads it as UTF-8, as it does every OpenXR string, so a folder with non-ASCII characters in its name was mangled and the capture did not land in that folder. The prefix is now sent as UTF-8. Rendering-mode names are now read as UTF-8 too.
+
 ## [2.40.0] - 2026-12-09
 
 ### Added

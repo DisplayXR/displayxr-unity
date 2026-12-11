@@ -994,6 +994,19 @@ namespace DisplayXR
 #if UNITY_STANDALONE_LINUX && !UNITY_EDITOR
         bool m_LinuxNativeMissing;
 
+        void EndLinuxDrag()
+        {
+            if (m_LinuxNativeMissing) return;
+            try
+            {
+                DisplayXRNative.displayxr_linux_drag_window(0);
+            }
+            catch (Exception e) when (e is EntryPointNotFoundException || e is DllNotFoundException)
+            {
+                m_LinuxNativeMissing = true;
+            }
+        }
+
         // (#332) Linux transparent overlay: click-through + right-drag move.
         //
         // Unity's window is the one that takes input here (the weave overlay above
@@ -1199,6 +1212,14 @@ namespace DisplayXR
             {
                 DisplayXRNative.displayxr_macos_configure_unity_nswindow(0);
             }
+#elif UNITY_STANDALONE_LINUX && !UNITY_EDITOR
+            // Linux renders and reads back the same silhouette mask as Windows
+            // (LinuxClickThroughAndDrag), so it releases it the same way: render
+            // targets, materials, command buffer, a readback still in flight, and the
+            // native mask (a NULL mask gives the whole window its input back). A
+            // right-drag in progress only ends on a released-button call, so make it.
+            EndLinuxDrag();
+            ReleaseHitMaskResources();
 #endif
             // Fire trailing exit so handlers can clean up.
             if (m_HoverRenderer != null)
