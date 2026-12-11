@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Editor on D3D12: "Back buffer can only be retrieved on the gfx worker thread!" filled the Console (#507).** In a docked Game view the native mirror blit looked up the Game view's render target with `TextureFromRenderBuffer` on every call. Unity calls that blit on a thread that is neither the main nor the render thread, and logs this error for each lookup from there: 100 to 200 a second while playing. The picture was right. The target is now looked up once and reused while the Game view keeps its size and Unity still holds it, so the error appears once when Play starts and once per Game view resize. `DISPLAYXR_PROV_MIRROR_RT_CACHE=0` restores a lookup on every call.
+
 ## [2.40.1] - 2026-12-11
 
 ### Fixed
