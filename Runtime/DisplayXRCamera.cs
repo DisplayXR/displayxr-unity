@@ -407,6 +407,23 @@ namespace DisplayXR
             return DisplayXRAutoConvergenceMath.EyeScaleForConvergence(invConvergenceDistance, nominalViewerZMeters);
         }
 
+        /// <summary>
+        /// (#516) The eye scale the provider actually applies for a rig at
+        /// <paramref name="invConvergenceDistance"/> (the rig's own value, rig units), in world
+        /// units per metre: <see cref="EyeScaleForConvergence"/> of the convergence it sends,
+        /// <c>invConvergenceDistance / rigScale</c>, when <paramref name="scaleDepth"/> is on and
+        /// both the native binary and the runtime (<c>XR_DXR_view_rig</c> spec 3) apply it; else
+        /// 1. Shared by the gizmo and <see cref="DisplayXRAutoConvergence"/> so both match the
+        /// provider at every convergence, including below the gizmo's parallel threshold.
+        /// </summary>
+        internal static float ProviderEyeScale(bool scaleDepth, float invConvergenceDistance, float rigScale,
+                                               float nominalViewerZMeters)
+        {
+            if (!scaleDepth || !DisplayXRProviderDriver.CameraDepthScalingAvailable) return 1f;
+            if (!(rigScale > 1e-4f)) rigScale = 1e-4f; // as the driver folds it
+            return EyeScaleForConvergence(invConvergenceDistance / rigScale, nominalViewerZMeters);
+        }
+
 #if UNITY_EDITOR
         // Selection-driven in plain Edit Mode (every rig with DisplayXR > Gizmos >
         // Always Show Rig Gizmos); active-rig-only when a DisplayXR session is
@@ -492,14 +509,15 @@ namespace DisplayXR
             // (#496) The eye scale the provider sends. It gets the convergence divided by the
             // rig's lossy scale, so the scale (and its cap) is in world units per metre: m2v.
             // The eye glyphs work in the rig's local frame (TransformPoint applies the rig's
-            // scale), so they take it in rig units, m2v / scale. The comfort volume's k already
-            // holds the baseline in rig units (ipd / scale), so it takes m2v itself.
+            // scale), so they take it in rig units, m2v / scale: the runtime places the eyes in
+            // world units whatever the rig's scale, with or without depth scaling. The comfort
+            // volume's k already holds the baseline in rig units (ipd / scale), so it takes m2v
+            // itself. (#516) Both come from the real convergence: the provider scales the eyes
+            // at any inverse convergence above 0, so `parallel` only picks the preview plane.
             float rigScale = Mathf.Max(transform.lossyScale.y, 1e-4f); // as the driver folds it
-            float m2v = (scaleDepthWithConvergence && !parallel)
-                ? EyeScaleForConvergence(invConvergenceDistance / rigScale,
-                    info.isValid ? info.nominalViewerZ : DisplayXRGizmoHelpers.NOMINAL_VIEWER_Z_FALLBACK)
-                : 1f;
-            float eyeScale = (scaleDepthWithConvergence && !parallel) ? m2v / rigScale : 1f;
+            float m2v = ProviderEyeScale(scaleDepthWithConvergence, invConvergenceDistance, rigScale,
+                info.isValid ? info.nominalViewerZ : DisplayXRGizmoHelpers.NOMINAL_VIEWER_Z_FALLBACK);
+            float eyeScale = m2v / rigScale;
 
             // Comfort volume (#461): where content reaches the front / behind disparity
             // cap either side of the convergence plane. Approximate, authoring aid only.
@@ -508,7 +526,7 @@ namespace DisplayXR
             // Disparity is linear in the eye separation, so the eye scale folds into the IPD factor.
             if (DisplayXRGizmoHelpers.GetComfortCapsDegrees(this, out float capFrontDeg, out float capBehindDeg))
                 DisplayXRGizmoHelpers.DrawCameraComfortVolume(
-                    transform, fovDeg, aspect, parallel ? 0f : invConvergenceDistance, ipdFactor * m2v,
+                    transform, fovDeg, aspect, invConvergenceDistance, ipdFactor * m2v,
                     capFrontDeg, capBehindDeg, info, winW_m, cam != null ? cam.farClipPlane : 1000f);
 
             Vector3 cBL = transform.TransformPoint(new Vector3(-hw, -hh, convergenceDist));

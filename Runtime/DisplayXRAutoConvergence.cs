@@ -345,12 +345,10 @@ namespace DisplayXR
         // convergence. The eye separation, and so every disparity, is multiplied by it, so
         // the model's k is too. The provider gets inv / scale (world units) and computes the
         // scale from that, cap included; so does this. With a native binary that predates
-        // the option the provider keeps 1.
+        // the option, or a runtime older than XR_DXR_view_rig spec 3 (#516), it stays 1.
         float EyeScale(float inv, float scale)
         {
-            if (!m_Rig.scaleDepthWithConvergence || !DisplayXRProviderDriver.CameraDepthScalingAvailable)
-                return 1f;
-            return DisplayXRAutoConvergenceMath.EyeScaleForConvergence(inv / scale, m_NominalZ);
+            return DisplayXRCamera.ProviderEyeScale(m_Rig.scaleDepthWithConvergence, inv, scale, m_NominalZ);
         }
 
         void LateUpdate()

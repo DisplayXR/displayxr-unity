@@ -477,7 +477,7 @@ namespace DisplayXR
 
             if (m_ProviderMode)
                 DisplayXRProviderNative.dxr_prov_set_local2d_rect(0, 0, 0, 0);
-            else
+            else if (DisplayXRNative.Available) // (#502) enabled without XR, maybe without the plug-in
                 DisplayXRNative.displayxr_local2d_clear();
 
             if (m_StateSaved && m_Canvas != null)

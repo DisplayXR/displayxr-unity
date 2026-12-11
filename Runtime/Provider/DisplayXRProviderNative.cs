@@ -59,12 +59,20 @@ namespace DisplayXR
         public static extern uint dxr_prov_session_serial();
 
         /// <summary>
-        /// 1 once the runtime signals the app to terminate (session EXITING / LOSS_PENDING —
-        /// e.g. the shell's workspace close request). The driver calls Application.Quit() on it
-        /// (#223: the tile was ignoring the shell's close request).
+        /// Why the runtime ended the session; 0 while it has not. <see cref="ExitRequested"/>:
+        /// session EXITING, e.g. the shell's workspace close request; a player calls
+        /// Application.Quit() on it (#223: the tile was ignoring the shell's close request).
+        /// <see cref="ExitLost"/>: the session or the instance was lost; the driver stops the
+        /// subsystem and the app goes on in 2D. A native binary older than this split
+        /// returns <see cref="ExitRequested"/> for both.
         /// </summary>
         [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
         public static extern int dxr_prov_exit_requested();
+
+        /// <summary><see cref="dxr_prov_exit_requested"/>: the runtime asked the app to exit.</summary>
+        public const int ExitRequested = 1;
+        /// <summary><see cref="dxr_prov_exit_requested"/>: the session or the instance was lost.</summary>
+        public const int ExitLost = 2;
 
         /// <summary>
         /// Pump xrPollEvent (session-state machine + runtime event latches). On
@@ -691,6 +699,15 @@ namespace DisplayXR
         /// </summary>
         [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
         public static extern void dxr_prov_set_camera_depth_scaling(int enabled);
+
+        /// <summary>
+        /// (#516) The <c>XR_DXR_view_rig</c> spec version the runtime advertises: 0 when it does
+        /// not, or with no session (session start and stop reset it). The camera rig's eye scale
+        /// (metersToVirtual) is spec 3. Absent from older native binaries
+        /// (EntryPointNotFoundException).
+        /// </summary>
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern uint dxr_prov_view_rig_version();
 
         /// <summary>
         /// Push the rig (scene/parent) pose in Unity world coords; the native side

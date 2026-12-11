@@ -24,6 +24,48 @@ namespace DisplayXR
     {
         private const string LibName = "displayxr_unity";
 
+        // 0 = not probed yet, 1 = the library loads, -1 = it does not.
+        private static int s_Available;
+
+        /// <summary>
+        /// (#502) Whether the native library loads in this process; probed once per Play (or
+        /// player run), then cached.
+        /// Every P/Invoke throws without it: DllNotFoundException when it is not in the build
+        /// (a Linux or Android player from a git install of main, which has no binaries for
+        /// those platforms), BadImageFormatException when it is for the wrong architecture,
+        /// EntryPointNotFoundException when it is some other or much older displayxr_unity.
+        /// The XR loader declines on false, so XR never runs; the plug-in's components and
+        /// <see cref="DisplayXRProvider"/> check it where they call native code without a
+        /// running session, and behave as when XR is not running instead of throwing,
+        /// every frame for some of them.
+        /// </summary>
+        internal static bool Available
+        {
+            get
+            {
+                if (s_Available == 0)
+                {
+                    try
+                    {
+                        DisplayXRProviderNative.dxr_prov_session_is_running();
+                        s_Available = 1;
+                    }
+                    catch (Exception e) when (e is DllNotFoundException ||
+                                              e is EntryPointNotFoundException ||
+                                              e is BadImageFormatException)
+                    {
+                        s_Available = -1;
+                    }
+                }
+                return s_Available > 0;
+            }
+        }
+
+        // Probe again on each Play: with domain reload off, a failed probe would
+        // otherwise stick until the next script compile.
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        static void ResetAvailable() => s_Available = 0;
+
         /// <summary>
         /// Get display info queried from runtime via XR_DXR_display_info.
         /// </summary>

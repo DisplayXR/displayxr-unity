@@ -172,8 +172,13 @@ convergence distance and the depth gain stays 1. Disparity is linear in the eye 
 plane for the dead band). The scale is capped at 1000, reached at a convergence of `1000 × N`;
 below that `invd` it eases linearly back to 1 at infinite convergence, so it has no jump
 anywhere (`DisplayXRAutoConvergenceMath.EyeScaleForConvergence`, mirrored by
-`ps_camera_rig_m2v` in the provider). With depth scaling the picture, and so the caps, no
-longer depend on the rig's scale.
+`ps_camera_rig_m2v` in the provider; a test checks that the two caps match). With depth scaling
+the picture, and so the caps, no longer depend on the rig's scale. `metersToVirtual` is
+`XR_DXR_view_rig` spec 3: an older runtime keeps the physical eye spacing, so the provider sends
+1 there and the component and the gizmo leave the scale out
+(`DisplayXRAutoConvergenceMath.RuntimeAppliesEyeScale`, #516). The gizmo computes the scale from
+the real convergence, including below its 0.001 parallel threshold, where it only draws a
+preview plane.
 
 The caps are **asymmetric** - more is tolerated behind the screen than in front; the defaults
 split the budget 1/3 front, 2/3 behind. They are **physical angles at the viewer** (on-glass
