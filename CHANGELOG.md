@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.40.4] - 2026-12-11
+
 ### Fixed
 - **Camera rig gizmo: eye spacing on a non-uniformly scaled rig, and after a session against an older runtime (#522).** The eye glyphs were placed with `TransformPoint`, which scales each axis by its own scale, so a rig scaled (1, 2, 1) drew a 63 mm baseline as 31.5 mm. They now use the rig's position and rotation and the scale the driver folds (`lossyScale.y`), as the display-centric glyphs do; uniform scales draw as before. The `XR_DXR_view_rig` version a session reported is now cleared when the provider stops, so after a session against a spec 1 or 2 runtime the gizmo previews Scale Depth With Convergence again, also in Edit Mode with domain reload off.
 - **Leaving 3D could put a transparent app's window off every monitor (#520).** When the transparent overlay turns off, Unity's window moves to the overlay's last rect, and nothing kept that rect on a monitor: an app can place the overlay at a position saved under another monitor layout, and a monitor can be unplugged while the app runs. Since a lost session now goes on in 2D, the app kept running with nothing on screen. The rect is now moved inside the work area of the nearest monitor, keeping its size, when less than 100x100 px of it is on that work area.
