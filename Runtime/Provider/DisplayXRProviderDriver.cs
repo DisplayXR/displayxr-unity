@@ -3087,6 +3087,11 @@ namespace DisplayXR
         // not to have the export, so the depth-scaling call is never retried.
         static bool? s_HasDepthScalingExport;
 
+        /// <summary>False once the native binary was found to predate
+        /// <c>dxr_prov_set_camera_depth_scaling</c>: the provider then keeps the physical eye
+        /// spacing whatever <see cref="DisplayXRCamera.scaleDepthWithConvergence"/> says.</summary>
+        internal static bool CameraDepthScalingAvailable => s_HasDepthScalingExport != false;
+
         static void PushCameraDepthScaling(bool enabled)
         {
             if (s_HasDepthScalingExport == false) return;
