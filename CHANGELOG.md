@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **3D zones: an extra zone could use a destroyed swapchain after a session restart.** When an app called `DisplayXRProvider.SetZone` for an extra zone (index 1 or more) while a session was running, the plug-in kept the zone's swapchain and GPU textures along with its rect for the next session. After a restart (Game view dock / undock, Stop / Play in the editor) the new session reused the destroyed swapchain and released textures instead of creating its own, and could release them a second time. Only the zone's id and rect are kept now. The Unity textures that wrap each zone are also dropped when the session stops, so the next session's zone textures are wrapped fresh; before, a restarted session kept drawing each extra zone into the old ones.
+
 ## [2.40.0] - 2026-12-09
 
 ### Added
