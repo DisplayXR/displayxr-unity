@@ -362,7 +362,7 @@ typedef struct ProviderSession {
 
 	XrSessionState session_state;
 	int  running;
-	int  exit_requested;     // set on XR_SESSION_STATE_EXITING/LOSS_PENDING → C# Application.Quit()
+	int  exit_requested;     // DXR_PROV_EXIT_* : EXITING → quit; session/instance loss → fall back to 2D
 	int  session_ready;
 	int  frame_begun;
 	int  image_acquired;     // 1 between xrAcquire/Wait and xrRelease (guards double-acquire)
@@ -6415,10 +6415,33 @@ static std::atomic<uint32_t> s_session_serial{0};
 uint32_t dxr_prov_session_serial(void) { return s_session_serial.load(); }
 static void s_session_serial_bump(void) { s_session_serial++; }
 
-// #223 follow-up: 1 once the runtime signals the app to terminate (session EXITING /
-// LOSS_PENDING — e.g. the shell's workspace exit request). The C# driver polls this and
+// #223 follow-up: DXR_PROV_EXIT_REQUESTED once the runtime signals the app to terminate
+// (session EXITING — e.g. the shell's workspace exit request). The C# driver polls this and
 // calls Application.Quit(); a native app just exits its loop, a Unity app must be told.
+// DXR_PROV_EXIT_LOST after a session or instance loss (ps_mark_session_lost).
 int dxr_prov_exit_requested(void) { return s_ps.exit_requested; }
+
+// The session (or the whole instance) is gone or going: LOSS_PENDING, the instance-loss
+// event, or XR_ERROR_SESSION_LOST / XR_ERROR_INSTANCE_LOST from a frame call. Stop using
+// it - no more frames, events or xrEndSession - and latch DXR_PROV_EXIT_LOST, on which
+// the C# driver stops the subsystem (GfxStop destroys the session and the instance, which
+// is what the spec asks for after a loss) and the app goes on in 2D. An EXITING already
+// latched wins: the runtime asked the app to quit first.
+static void ps_mark_session_lost(const char *why, int result)
+{
+	if (s_ps.running)
+		ps_log("[DisplayXR-PROV] session lost (%s, r=%d) -> no more frames; the app falls back to 2D\n",
+		       why, result);
+	if (!s_ps.exit_requested) s_ps.exit_requested = DXR_PROV_EXIT_LOST;
+	s_ps.running = 0;
+	s_ps.session_ready = 0;
+}
+
+// A frame call failed: a loss stops the session, anything else is per-frame as before.
+static void ps_check_lost(XrResult r, const char *where)
+{
+	if (r == XR_ERROR_SESSION_LOST || r == XR_ERROR_INSTANCE_LOST) ps_mark_session_lost(where, (int)r);
+}
 
 // Render-mode gate (#166 task #8). C# decides SPI vs MultiPass from the active
 // render pipeline (URP+Win+D3D12 → SPI; BiRP/other → MultiPass — SPI renders
@@ -6930,18 +6953,24 @@ void dxr_prov_poll_events(void)
 				s_ps.pfn_end_session(s_ps.session);
 				break;
 			case XR_SESSION_STATE_EXITING:
-			case XR_SESSION_STATE_LOSS_PENDING:
 				// The runtime is telling us to terminate — e.g. the shell's workspace
 				// close/exit request (request_exit_by_slot) arrives as EXITING, exactly as
 				// a native app (cube_handle) sees it and quits its loop. A Unity app can't
 				// just exit a loop — latch this for the C# driver to call Application.Quit()
 				// (#223 follow-up: the tile was ignoring the shell's close request).
 				s_ps.running = 0;
-				s_ps.exit_requested = 1;
-				ps_log("[DisplayXR-PROV] session EXITING/LOSS_PENDING → exit_requested (Application.Quit)\n");
+				if (!s_ps.exit_requested) s_ps.exit_requested = DXR_PROV_EXIT_REQUESTED;
+				ps_log("[DisplayXR-PROV] session EXITING → exit_requested (Application.Quit)\n");
+				break;
+			case XR_SESSION_STATE_LOSS_PENDING:
+				// Not a request to quit: the runtime (or its display) is going away. The
+				// app falls back to 2D instead (see ps_mark_session_lost).
+				ps_mark_session_lost("session state LOSS_PENDING", 0);
 				break;
 			default: break;
 			}
+		} else if (ev.type == XR_TYPE_EVENT_DATA_INSTANCE_LOSS_PENDING) {
+			ps_mark_session_lost("instance LOSS_PENDING", 0);
 		} else if (ev.type == XR_TYPE_EVENT_DATA_RENDERING_MODE_CHANGED_DXR) {
 			XrEventDataRenderingModeChangedDXR *mc = (XrEventDataRenderingModeChangedDXR *)&ev;
 			// Re-enumerate so active_mode_index + per-mode tiling/scale refresh;
@@ -7246,10 +7275,12 @@ int dxr_prov_begin_frame(uint32_t *out_image_index, int *out_should_render)
 	// session - chained only when this session chained the binding.
 	XrWin32TextureTargetStateDXR tt_state;
 	fs.next = dxr_tt_chain_frame_state(&tt_state, fs.next);
-	if (XR_FAILED(s_ps.pfn_wait_frame(s_ps.session, NULL, &fs))) return 0;
+	XrResult wr = s_ps.pfn_wait_frame(s_ps.session, NULL, &fs);
+	if (XR_FAILED(wr)) { ps_check_lost(wr, "xrWaitFrame"); return 0; }
 	if (fs.next == &tt_state) dxr_tt_on_frame_state(&tt_state);
 	if (bdiag) ps_log("[DisplayXR-PROV] D3D11 begin[%u]: waitFrame ok, pre-beginFrame\n", d11_bframes);
-	if (XR_FAILED(s_ps.pfn_begin_frame(s_ps.session, NULL))) return 0;
+	XrResult br = s_ps.pfn_begin_frame(s_ps.session, NULL);
+	if (XR_FAILED(br)) { ps_check_lost(br, "xrBeginFrame"); return 0; }
 	if (bdiag) ps_log("[DisplayXR-PROV] D3D11 begin[%u]: beginFrame ok\n", d11_bframes);
 	s_ps.predicted_display_time = fs.predictedDisplayTime;
 	s_ps.frame_begun = 1;
@@ -8657,6 +8688,7 @@ int dxr_prov_submit_frame(uint32_t image_index)
 	if (s_ps.graphics_api == DXR_GFX_D3D11 && d11_frames < 100000) d11_frames++;
 	if (XR_FAILED(r)) {
 		ps_log("[DisplayXR-PROV] xrEndFrame failed: %d\n", r);
+		ps_check_lost(r, "xrEndFrame");
 #if defined(ENABLE_VULKAN)
 		// #336 safety net: window-space layers are new on Vulkan. If the runtime rejects a
 		// frame that carried one, stop sending it — otherwise every frame is rejected
@@ -8791,7 +8823,7 @@ void dxr_prov_end_frame_empty(void)
 	        : XR_ENVIRONMENT_BLEND_MODE_OPAQUE;
 	ei.layerCount = 0;
 	ei.layers = NULL;
-	s_ps.pfn_end_frame(s_ps.session, &ei);
+	ps_check_lost(s_ps.pfn_end_frame(s_ps.session, &ei), "xrEndFrame (empty)");
 }
 
 // ============================================================================

@@ -153,8 +153,15 @@ DISPLAYXR_EXPORT int  dxr_prov_session_is_running(void);
 /// detector on the main thread never sees the gap (#418 P3b). Never reset.
 DISPLAYXR_EXPORT uint32_t dxr_prov_session_serial(void);
 
-/// 1 once the runtime signals the app to terminate (session EXITING / LOSS_PENDING —
-/// e.g. the shell's workspace close request). The C# driver calls Application.Quit() on it.
+/// Why the session ended on the runtime's side; 0 while it has not.
+/// DXR_PROV_EXIT_REQUESTED (1): session EXITING, the runtime asks the app to terminate
+/// (e.g. the shell's workspace close request). A player calls Application.Quit() on it.
+/// DXR_PROV_EXIT_LOST (2): the session or the instance was lost (LOSS_PENDING, the
+/// instance-loss event, or XR_ERROR_SESSION_LOST / XR_ERROR_INSTANCE_LOST from a frame
+/// call). The C# driver stops the subsystem and the app goes on in 2D. A native binary
+/// before this split returned 1 for both. Cleared when the session stops.
+#define DXR_PROV_EXIT_REQUESTED 1
+#define DXR_PROV_EXIT_LOST      2
 DISPLAYXR_EXPORT int  dxr_prov_exit_requested(void);
 
 // ---- Bridge surfacing (for CreateTexture) -----------------------------------

@@ -121,12 +121,34 @@ namespace DisplayXR
             // native OpenXR app just exits its loop on that event; a Unity app must be told —
             // quit when the runtime asks. Checked before the is-running gate (EXITING also
             // clears running). One-shot so the shutdown frames don't re-fire Quit().
-            if (!m_QuitRequested && DisplayXRProviderNative.dxr_prov_exit_requested() != 0)
+            //
+            // A LOST session (LOSS_PENDING, instance loss, SESSION_LOST / INSTANCE_LOST from a
+            // frame call) is not a request to quit: stop the subsystem, which destroys the
+            // session and the instance, and let the app go on in 2D. The editor does the same
+            // on EXITING, because Application.Quit() does nothing there and Play Mode would
+            // otherwise keep running on a dead session.
+            if (!m_QuitRequested)
             {
-                m_QuitRequested = true;
-                Debug.Log("[DisplayXR] runtime requested session exit → Application.Quit()");
-                Application.Quit();
-                return;
+                int exit = DisplayXRProviderNative.dxr_prov_exit_requested();
+                if (exit != 0)
+                {
+                    m_QuitRequested = true;
+                    if (exit == DisplayXRProviderNative.ExitLost || Application.isEditor)
+                    {
+                        Debug.LogWarning(exit == DisplayXRProviderNative.ExitLost
+                            ? "[DisplayXR] The DisplayXR session was lost — stopping DisplayXR; " +
+                              "the app continues in 2D."
+                            : "[DisplayXR] The runtime ended the session — stopping DisplayXR; " +
+                              "Play Mode continues in 2D.");
+                        DisplayXRDisplayLoader.StopAfterSessionEnded();
+                    }
+                    else
+                    {
+                        Debug.Log("[DisplayXR] runtime requested session exit → Application.Quit()");
+                        Application.Quit();
+                    }
+                    return;
+                }
             }
 #if UNITY_STANDALONE_LINUX && !UNITY_EDITOR
             ApplyPendingLinuxResize();

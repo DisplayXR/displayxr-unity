@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **A lost session now falls back to 2D instead of quitting the app.** Session state `LOSS_PENDING` was handled as a request to exit (`Application.Quit()`), the instance-loss event was ignored, and `XR_ERROR_SESSION_LOST` / `XR_ERROR_INSTANCE_LOST` from `xrWaitFrame`, `xrBeginFrame` or `xrEndFrame` only failed the frame, so the provider went on calling into a dead session. Any of these now stops the provider's use of the session, and the plug-in stops the display subsystem: the session and the instance are destroyed, the weave window closes, and Unity renders the app in 2D in its own window. DisplayXR does not start again by itself when the runtime comes back. `dxr_prov_exit_requested` now returns 2 for a loss and 1 for `EXITING`; native binaries before this release return 1 for both.
+- **Editor: the runtime's exit request left Play Mode running on a dead session.** `Application.Quit()` does nothing in the editor, so after `EXITING` the session was gone but the subsystem kept running. The editor now stops DisplayXR, as for a lost session, and Play Mode goes on in 2D. Players still quit.
+- **A missing native plug-in threw `DllNotFoundException` from the XR loader instead of falling back to 2D.** `DisplayXRDisplayLoader.Initialize` called `dxr_prov_set_single_pass` before anything checked that the native library loads, so a player without it (for example a Linux player from a git install of `main`, which has no Linux binary) failed XR initialization with an exception. The loader now checks first and declines with a warning, and Unity renders normally into its own window.
+
 ## [2.40.0] - 2026-12-09
 
 ### Added

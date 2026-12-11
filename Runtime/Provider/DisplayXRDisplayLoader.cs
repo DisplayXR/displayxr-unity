@@ -77,6 +77,42 @@ namespace DisplayXR
         /// </summary>
         internal static bool SubsystemRunning { get; private set; }
 
+        // The loader between Start and Stop, for StopAfterSessionEnded.
+        static DisplayXRDisplayLoader s_Started;
+
+        /// <summary>
+        /// Stop the running subsystem because the runtime ended the session: it was lost
+        /// (any player or the editor) or the runtime asked the app to exit in the editor,
+        /// where Application.Quit() does nothing. GfxStop destroys the session and the
+        /// instance, the overlay window goes with the subsystem, and Unity renders the app
+        /// in 2D in its own window. XR Management still counts the loader as initialized,
+        /// so the normal shutdown at quit / end of Play runs as usual. Nothing starts it
+        /// again by itself: a returning runtime is not picked up until the app restarts XR.
+        /// </summary>
+        internal static void StopAfterSessionEnded()
+        {
+            var loader = s_Started;
+            if (loader == null) return;
+            loader.Stop();
+        }
+
+        // The P/Invokes below throw DllNotFoundException when the native library is not in
+        // the build (a Linux player installed from git main, where the .so comes from CI
+        // and is not committed). Without this check the exception left Initialize instead
+        // of the loader declining, so the app did not fall back to 2D.
+        static bool NativeLibraryPresent()
+        {
+            try
+            {
+                DisplayXRProviderNative.dxr_prov_session_is_running();
+                return true;
+            }
+            catch (System.DllNotFoundException)
+            {
+                return false;
+            }
+        }
+
         public override bool Initialize()
         {
             // GRACEFUL 2D FALLBACK (#256/#257). Decline BEFORE anything is created: the
@@ -138,6 +174,15 @@ namespace DisplayXR
                           "alternative graphics API this provider supports."
                         : "Build & run a Windows player to test Vulkan, or switch the editor " +
                           "to D3D12/D3D11."));
+                return false;
+            }
+
+            if (!NativeLibraryPresent())
+            {
+                Debug.LogWarning("[DisplayXR] The DisplayXR native plug-in (displayxr_unity) could " +
+                    "not be loaded on " + Application.platform + " — XR disabled, running as a " +
+                    "standard 2D application. A git install from main has no Linux or Android " +
+                    "binaries: install a release (the upm branch or a release .tgz).");
                 return false;
             }
 
@@ -257,6 +302,7 @@ namespace DisplayXR
             }
             DisplayXRProviderDriver.EnsureInstance();
             SubsystemRunning = true;
+            s_Started = this;
             DisplayXRCompanionSubsystems.RaiseStarted();
             return true;
         }
@@ -264,6 +310,7 @@ namespace DisplayXR
         public override bool Stop()
         {
             SubsystemRunning = false;
+            if (s_Started == this) s_Started = null;
             DisplayXRCompanionSubsystems.RaiseStopped();
             DisplayXRProviderDriver.DestroyInstance();
             if (InputSubsystem != null) StopSubsystem<XRInputSubsystem>();
