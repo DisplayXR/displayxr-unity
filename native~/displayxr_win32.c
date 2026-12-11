@@ -3230,6 +3230,80 @@ displayxr_curtain_note_frame(void)
 	}
 }
 
+/*
+ * (#520) Keep a window restore rect on a monitor. Turning the transparent overlay off
+ * moves Unity's window to the overlay's last rect, and nothing kept that rect on a
+ * monitor: an app can place the overlay where no monitor is (a position saved under
+ * another monitor layout), and a monitor can go away while the app runs. Since #511 a
+ * lost session takes this path and the app goes on in 2D, so such a rect left a running
+ * app with nothing on screen. When less than 100x100 px of the rect (all of it if it is
+ * smaller) lies in the work area of the monitor nearest it, keep the size (capped to that
+ * work area) and move the rect just far enough to be inside. Returns 1 if it moved.
+ *
+ * DPI: called on Unity's main thread, unpinned, between the GetWindowRect that produced
+ * the rect and the SetWindowPos that uses it, so every number is in one space.
+ */
+static int
+restore_rect_onto_monitor(RECT *rc)
+{
+	int w = (int)(rc->right - rc->left);
+	int h = (int)(rc->bottom - rc->top);
+	if (w <= 0 || h <= 0) {
+		return 0;
+	}
+	HMONITOR mon = MonitorFromRect(rc, MONITOR_DEFAULTTONEAREST);
+	MONITORINFO mi;
+	mi.cbSize = sizeof(mi);
+	if (mon == NULL || !GetMonitorInfo(mon, &mi)) {
+		return 0;
+	}
+	const RECT wa = mi.rcWork;
+	const int ww = (int)(wa.right - wa.left);
+	const int wh = (int)(wa.bottom - wa.top);
+	if (ww <= 0 || wh <= 0) {
+		return 0;
+	}
+
+	RECT vis;
+	const int need_w = w < 100 ? w : 100;
+	const int need_h = h < 100 ? h : 100;
+	if (IntersectRect(&vis, rc, &wa) && (int)(vis.right - vis.left) >= need_w &&
+	    (int)(vis.bottom - vis.top) >= need_h) {
+		return 0;
+	}
+
+	if (w > ww) {
+		w = ww;
+	}
+	if (h > wh) {
+		h = wh;
+	}
+	// #131: never exactly the monitor rect (fullscreen optimization, DWM-alpha flash).
+	if (EqualRect(&wa, &mi.rcMonitor) && w == ww && h == wh) {
+		w -= 1;
+		h -= 1;
+	}
+	int x = (int)rc->left;
+	int y = (int)rc->top;
+	if (x + w > (int)wa.right) {
+		x = (int)wa.right - w;
+	}
+	if (y + h > (int)wa.bottom) {
+		y = (int)wa.bottom - h;
+	}
+	if (x < (int)wa.left) {
+		x = (int)wa.left;
+	}
+	if (y < (int)wa.top) {
+		y = (int)wa.top;
+	}
+	rc->left = x;
+	rc->top = y;
+	rc->right = x + w;
+	rc->bottom = y + h;
+	return 1;
+}
+
 void
 displayxr_set_transparent_overlay(int enabled, int topmost)
 {
@@ -3559,6 +3633,15 @@ displayxr_set_transparent_overlay(int enabled, int topmost)
 
 		// Move Unity back on-screen at the restore rect, then frame-change.
 		if (s_unity_offscreen) {
+			const RECT asked = restore_rc;
+			if (restore_rect_onto_monitor(&restore_rc)) {
+				displayxr_log("[DisplayXR] Restore rect (%d,%d) %dx%d is not on a monitor's work "
+				              "area: moved to (%d,%d) %dx%d (#520)\n",
+				              (int)asked.left, (int)asked.top, (int)(asked.right - asked.left),
+				              (int)(asked.bottom - asked.top), (int)restore_rc.left,
+				              (int)restore_rc.top, (int)(restore_rc.right - restore_rc.left),
+				              (int)(restore_rc.bottom - restore_rc.top));
+			}
 			int w = restore_rc.right - restore_rc.left;
 			int h = restore_rc.bottom - restore_rc.top;
 			SetWindowPos(hwnd, HWND_NOTOPMOST,
