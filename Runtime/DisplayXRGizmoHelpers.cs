@@ -403,15 +403,16 @@ namespace DisplayXR
 
         /// <summary>
         /// Camera-centric: each eye is placed as the displacement from
-        /// nominal head-center (0, 0, nominalZ), z-flipped, then
-        /// TransformPoint via the rig (which is the camera). Mirrors
+        /// nominal head-center (0, 0, nominalZ), z-flipped, scaled, then
+        /// rotated and moved with the rig (which is the camera). Mirrors
         /// camera3d_view.c which multiplies raw eye by scene scale before
-        /// rotation — TransformPoint reproduces that on top of the IPD /
-        /// parallax adjustments already applied by ApplyKooimaEyeFactorsN.
+        /// rotation, on top of the IPD / parallax adjustments already applied
+        /// by ApplyKooimaEyeFactorsN.
         /// <paramref name="eyeScale"/> is the rig's metersToVirtual in rig units, m2v / the
         /// rig's scale (<see cref="DisplayXRCamera.ProviderEyeScale"/>; 1 / scale = the
         /// physical spacing in world units), applied to the displacement as camera3d_view.c
-        /// applies m2v (#496, #516).
+        /// applies m2v (#496, #516). The rig's scale here is the one the driver folds,
+        /// <c>lossyScale.y</c>, on every axis (#522).
         /// </summary>
         public static int GetCameraCentricEyesWorld(
             Transform rig,
@@ -436,10 +437,15 @@ namespace DisplayXR
                 info.isValid ? info.nominalViewerY : 0f,
                 nominalZ);
 
+            // (#522) The provider places the eyes in world units: the rig's position and
+            // rotation, and only the scale the driver folds (lossyScale.y). TransformPoint
+            // scaled each axis by its own lossy scale, so on a rig scaled (1, 2, 1) a 63 mm
+            // baseline was drawn as 31.5 mm. Same placement as the display-centric glyphs.
+            float worldScale = eyeScale * Mathf.Max(rig.lossyScale.y, 1e-4f);
             for (int i = 0; i < count; i++)
             {
-                Vector3 d = (worldEyesOut[i] - headCenter) * eyeScale;
-                worldEyesOut[i] = rig.TransformPoint(new Vector3(d.x, d.y, -d.z));
+                Vector3 d = (worldEyesOut[i] - headCenter) * worldScale;
+                worldEyesOut[i] = rig.position + rig.rotation * new Vector3(d.x, d.y, -d.z);
             }
             return count;
         }

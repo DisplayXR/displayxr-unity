@@ -98,6 +98,10 @@ namespace DisplayXR
             s_gvScaled = s_gvOffPane = false; s_degSince = -1.0; s_degWarned = false;
             DisplayXRDepthBudget.Reset();
             DisplayXRCursorDepth.Reset();
+            // (#522) The runtime that reported a view_rig version is gone. Back to 0 (no
+            // session: the gizmo previews depth scaling as applied), also in Edit Mode when
+            // domain reload is off.
+            s_ViewRigVersion = 0;
             // No pump will run again: complete every pending desktop action as failed.
             DisplayXRDesktop.OnProviderStopped();
         }
@@ -3112,8 +3116,9 @@ namespace DisplayXR
         static bool? s_HasDepthScalingExport;
 
         // (#516) The XR_DXR_view_rig spec version the runtime advertises, read with every
-        // push: 0 until a session reports it, and with a native binary that predates the
-        // query. metersToVirtual is spec 3; an older runtime keeps the physical eye spacing.
+        // push: 0 until a session reports it, after the driver stops (#522), and with a native
+        // binary that predates the query. metersToVirtual is spec 3; an older runtime keeps
+        // the physical eye spacing.
         static uint s_ViewRigVersion;
         static bool s_HasViewRigVersionExport = true;
         static bool s_WarnedViewRigTooOld;
