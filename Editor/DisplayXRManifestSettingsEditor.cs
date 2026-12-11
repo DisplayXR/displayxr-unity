@@ -36,6 +36,7 @@ namespace DisplayXR.Editor
         private SerializedProperty icon3D;
         private SerializedProperty icon3DLayout;
         private SerializedProperty registerWithDisplayXR;
+        private SerializedProperty targetGpu;
         private SerializedProperty disableBootSplash;
         private SerializedProperty transparentOverlay;
 
@@ -50,6 +51,7 @@ namespace DisplayXR.Editor
             icon3D = serializedObject.FindProperty("icon3D");
             icon3DLayout = serializedObject.FindProperty("icon3DLayout");
             registerWithDisplayXR = serializedObject.FindProperty("registerWithDisplayXR");
+            targetGpu = serializedObject.FindProperty("targetGpu");
             disableBootSplash = serializedObject.FindProperty("disableBootSplash");
             transparentOverlay = serializedObject.FindProperty("transparentOverlay");
         }
@@ -129,7 +131,11 @@ namespace DisplayXR.Editor
             EditorGUILayout.LabelField("Distribution", EditorStyles.boldLabel);
             EditorGUILayout.PropertyField(registerWithDisplayXR, new GUIContent("Register with DisplayXR",
                 "Also write a registered manifest to %LOCALAPPDATA%\\DisplayXR\\apps\\ so DisplayXR-compatible " +
-                "workspace controllers (including the DisplayXR Shell) discover this build without needing it under Program Files."));
+                "workspace controllers (including the DisplayXR Shell) discover this build without needing it under Program Files. " +
+                "This registers the build on the machine that builds it. A registration of the same name that points at " +
+                "another exe is left unchanged (the build logs a warning), unless that exe no longer exists."));
+            EditorGUILayout.PropertyField(targetGpu, new GUIContent("Target GPU", targetGpu.tooltip));
+            EditorGUILayout.HelpBox(DisplayXRManifestSettings.TargetGpuMachineNote, MessageType.Info);
 
             EditorGUILayout.Space();
 
