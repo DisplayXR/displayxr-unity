@@ -58,8 +58,10 @@ namespace DisplayXR
 
         [Header("Debug")]
 
-        [Tooltip("Show eye tracking status in the console.")]
+        [Tooltip("Log the eye positions the provider renders with (Unity world space) and " +
+                 "whether a face is tracked to the Console, twice a second while the provider runs.")]
         public bool logEyeTracking;
+        float m_NextEyeLogTime;
 
         private Camera m_Camera;
         private DisplayXRPostAA m_PostAA;
@@ -344,6 +346,8 @@ namespace DisplayXR
                 var active = DisplayXRRigManager.ActiveCamera;
                 if (active != null && active != m_Camera) return;
             }
+
+            if (logEyeTracking) DisplayXRProvider.LogEyes(this, ref m_NextEyeLogTime);
         }
 
         /// <summary>

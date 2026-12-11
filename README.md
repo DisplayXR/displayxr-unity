@@ -214,6 +214,7 @@ Hierarchy:
 | IPD Factor | 1.0 | Scales inter-eye distance. <1 = reduced stereo, >1 = exaggerated |
 | Parallax Factor | 1.0 | Scales eye X/Y offset from viewing axis |
 | Inv. Convergence Distance | 0 | 1/meters. 0 = infinity (parallel projection). Higher values = screen plane closer to camera. The inspector shows the equivalent distance in meters. |
+| Scale Depth With Convergence | On | Keeps depth constant as the convergence distance changes: the eye separation grows with the convergence distance. Off = physical eye spacing, and depth fades as the convergence plane moves away. See [Scale Depth With Convergence](#scale-depth-with-convergence-camera-centric-only). |
 
 > **Note:** The component inherits the camera's vertical FOV automatically. Change it on the Camera component, not on DisplayXRCamera.
 
@@ -295,6 +296,12 @@ Inverse convergence distance in 1/meters. Controls where the virtual screen plan
 - `2.0` = screen plane at 0.5 m from camera
 - `1.0` = screen plane at 1.0 m from camera
 - The inspector shows the equivalent distance in meters or "∞"
+
+### Scale Depth With Convergence (camera-centric only)
+Keeps the depth the viewer sees the same as the convergence distance changes. The camera rig's depth gain is `metersToVirtual × invConvergenceDistance × N` (`XR_DXR_view_rig` §3, N = the display's nominal viewing distance). With this option on, the provider sends `metersToVirtual = 1 / (invConvergenceDistance × N)`, so the gain stays 1 up to a convergence of 1000 × N, where the eye scale is capped (further out, depth fades): depth and head-motion parallax match the physical display.
+- On (the default, also for scenes saved before 2.40) = the eye separation grows with the convergence distance, so a large model viewed from far back keeps its depth. A far convergence also looks down slightly, at the true viewing angle, because the nominal eye sits higher above the camera by the same scale.
+- Off = the eyes keep their physical ~63 mm spacing (`metersToVirtual = 1`, the behavior before 2.40), and depth fades as the convergence plane moves away.
+- No effect at infinite convergence (`0`).
 
 > **Note:** Camera-centric FOV is inherited automatically from the Camera component. There is no separate FOV tunable.
 
@@ -552,9 +559,13 @@ This lets you develop and test the full stereo pipeline on any machine.
 
 ### Debug Logging
 
-Enable **Log Eye Tracking** on the DisplayXRCamera or DisplayXRDisplay component to see per-frame eye positions in the Console:
+Enable **Log Eye Tracking** on the active DisplayXRCamera or DisplayXRDisplay to log, twice a second while the provider runs, the eye positions it renders with (Unity world space) and whether a face is tracked:
 ```
-[DisplayXR] Eyes: L=(0.032, 0.001, 0.504), R=(-0.031, 0.001, 0.504), tracked=True
+[DisplayXR] Eyes: L=(-0.032, 1.501, -0.096), R=(0.031, 1.501, -0.096), tracked=True
+```
+When both eyes are at one point (IPD factor 0, no tracked viewer, or no views located yet), the line gives that point and says so:
+```
+[DisplayXR] Eyes: L=R=(0.000, 1.501, -0.096) (both eyes at one point, e.g. IPD factor 0, no tracked viewer, or no views located yet), tracked=False
 ```
 
 ### Checking Runtime Status in Editor

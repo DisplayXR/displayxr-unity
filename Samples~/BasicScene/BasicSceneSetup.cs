@@ -30,7 +30,12 @@ namespace DisplayXR.Samples
             // guard tripped on the splash and this sample created nothing at all
             // unless you disabled the splash (issue #262).
             var scene = gameObject.scene;
+            // Unity 6.4 deprecates the FindObjectsSortMode overloads (CS0618); 2022.3 has no other.
+#if UNITY_6000_4_OR_NEWER
+            foreach (var mr in FindObjectsByType<MeshRenderer>())
+#else
             foreach (var mr in FindObjectsByType<MeshRenderer>(FindObjectsSortMode.None))
+#endif
                 if (mr.gameObject.scene == scene)
                     return;
 
