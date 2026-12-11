@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Scale Depth With Convergence on a runtime older than `XR_DXR_view_rig` spec 3 (#516).** The eye scale is sent as `XrCameraRigDXR.metersToVirtual`, which is spec 3. An older runtime ignores it and keeps the physical eye spacing, but the auto-convergence comfort caps still multiplied their disparity scale by the eye scale, so they cut the stereo strength for nothing (about 83x at an inverse convergence of 0.02 on a display viewed from 0.6 m). The plug-in now reads the version the runtime advertises and leaves the eye scale out below spec 3, with a one-time warning when the option is on. The provider sends 1 there too, so the rig frame controllers are reported in matches what the runtime does.
+- **Camera rig gizmo below an inverse convergence of 0.001 (#516).** The gizmo treated that range as parallel and drew the eyes and the comfort volume with an eye scale of 1, while the provider already scales the eyes there (about 300 at 0.0005 for a 0.6 m viewing distance). Both now use the real convergence; only the preview plane is still drawn 2 units away. The eye glyphs on a rig whose scale is not 1 also sit where the runtime puts the eyes now; with Scale Depth With Convergence off they were drawn that scale times too far apart.
+
 ## [2.40.2] - 2026-12-11
 
 ### Fixed

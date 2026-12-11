@@ -408,9 +408,10 @@ namespace DisplayXR
         /// camera3d_view.c which multiplies raw eye by scene scale before
         /// rotation — TransformPoint reproduces that on top of the IPD /
         /// parallax adjustments already applied by ApplyKooimaEyeFactorsN.
-        /// <paramref name="eyeScale"/> is the rig's metersToVirtual in rig units
-        /// (<see cref="DisplayXRCamera.EyeScaleForConvergence"/>; 1 = physical spacing),
-        /// applied to the displacement as camera3d_view.c applies m2v (#496).
+        /// <paramref name="eyeScale"/> is the rig's metersToVirtual in rig units, m2v / the
+        /// rig's scale (<see cref="DisplayXRCamera.ProviderEyeScale"/>; 1 / scale = the
+        /// physical spacing in world units), applied to the displacement as camera3d_view.c
+        /// applies m2v (#496, #516).
         /// </summary>
         public static int GetCameraCentricEyesWorld(
             Transform rig,

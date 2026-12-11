@@ -81,8 +81,11 @@ void dxr_hands_on_frame_begun(XrTime predicted_display_time);
 //! head, or NULL when the runtime does not advertise XR_DXR_view_rig >= 4.
 //! @p out_kind (may be NULL) receives DXR_PROV_HAND_RIG_*.
 const void *dxr_prov_hand_rig_chain(XrDisplayRigDXR *display_rig, XrCameraRigDXR *camera_rig, int *out_kind);
-//! The advertised XR_DXR_view_rig extensionVersion (0 = not advertised).
-uint32_t dxr_prov_view_rig_version(void);
+//! The advertised XR_DXR_view_rig extensionVersion (0 = not advertised, or no session:
+//! the session start and stop zero it). Exported for C# too (#516): the camera rig's eye
+//! scale, metersToVirtual, is spec 3, and DisplayXRProviderDriver leaves it out of the
+//! auto-convergence comfort model on an older runtime.
+DISPLAYXR_EXPORT uint32_t dxr_prov_view_rig_version(void);
 
 // ---- C# surface (Runtime/Hands/DisplayXRHandNative.cs) ----
 

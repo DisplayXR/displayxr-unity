@@ -7136,12 +7136,21 @@ static float ps_display_rig_vh(void)
 // linearly back to 1 at invd = 0, the parallel rig. Continuous at every convergence, so
 // a plane moving in from infinity (auto-convergence leaving a parallel rig) never sweeps
 // through kilometre eye separations. Mirrored by DisplayXRAutoConvergenceMath.
-// EyeScaleForConvergence on the C# side (gizmo, auto-convergence comfort caps).
+// EyeScaleForConvergence on the C# side (gizmo, auto-convergence comfort caps);
+// Tests~/CursorDepthMath checks that its MaxEyeScale is this cap (#516).
+//
+// metersToVirtual is XR_DXR_view_rig spec 3. An older runtime ignores it and keeps the
+// physical eye spacing, so this answers 1 there too, and the rig frame the controllers
+// are re-expressed in matches what the runtime did. C# reads the advertised version
+// (dxr_prov_view_rig_version) and leaves the scale out of its comfort model the same way;
+// Tests~/CursorDepthMath checks the two minimum versions match (#516).
 #define PS_CAMERA_RIG_M2V_MAX 1000.0f
+#define PS_CAMERA_RIG_M2V_MIN_VIEW_RIG_VERSION 3
 
 static float ps_camera_rig_m2v(void)
 {
 	if (!s_ps.camera_depth_scaling) return 1.0f;
+	if (s_ps.view_rig_version < PS_CAMERA_RIG_M2V_MIN_VIEW_RIG_VERSION) return 1.0f;
 	const float invd = s_ps.inv_convergence_distance;
 	const float nominal_z = s_ps.display_info.is_valid ? s_ps.display_info.nominal_z : 0.0f;
 	if (!(invd > 0.0f) || !(nominal_z > 0.0f)) return 1.0f;
