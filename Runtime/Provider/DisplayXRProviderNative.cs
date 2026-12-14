@@ -406,6 +406,21 @@ namespace DisplayXR
         public static extern void dxr_prov_set_transparent_background(int enable);
 
         /// <summary>
+        /// The app's own name, sent as <c>xrCreateInstance</c>'s <c>applicationName</c>
+        /// (#525): the runtime groups an app's connections, titles a tile whose window has
+        /// no title, and names an app-share source by it. Sent as UTF-8; the native side
+        /// cuts it to 127 bytes on a character boundary. Null or empty sends the fixed
+        /// "DisplayXR Unity Provider". Call before the subsystem starts.
+        /// </summary>
+        public static void dxr_prov_set_app_name(string name)
+        {
+            dxr_prov_set_app_name_utf8(Utf8Z(name ?? ""));
+        }
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl, EntryPoint = "dxr_prov_set_app_name")]
+        static extern void dxr_prov_set_app_name_utf8(byte[] nameUtf8);
+
+        /// <summary>
         /// Set the single 3D-zone rect (client-window px) the runtime frames the
         /// Kooima 3D into (#166 Phase B). Seed BEFORE the session starts (like the
         /// hook SeedLaunchZone) so the swapchain is born zone-sized. w&lt;=0||h&lt;=0 clears.

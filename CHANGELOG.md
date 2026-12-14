@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **The runtime now sees the app's own name (#525).** The provider sent the fixed name `DisplayXR Unity Provider` as `applicationName` to `xrCreateInstance`, so every Unity app reached the runtime under the same name. It now sends `Application.productName`, cut to 127 bytes on a UTF-8 character boundary, and the fixed name only when the product name is empty. The runtime groups an app's connections, titles a workspace tile whose window has no title, and names an app-share source by this name. The Unreal plug-in sends its project name the same way since v0.13.1. New native export `dxr_prov_set_app_name`; with an older native binary the loader keeps the fixed name.
+
 ## [2.40.4] - 2026-12-11
 
 ### Fixed

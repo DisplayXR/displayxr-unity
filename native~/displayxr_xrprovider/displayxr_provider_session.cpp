@@ -4206,6 +4206,9 @@ static int s_app_zone_valid = 0;
 // apps lost every extra zone. These mirrors are file statics — they survive the memset —
 // and are re-applied at session start next to the primary zone.
 static int s_app_transparent_requested = 0;
+// The app's own name for xrCreateInstance (dxr_prov_set_app_name, #525). Empty means the
+// fixed provider name. A file static too, so a session restart sends the same name.
+static char s_app_name[XR_MAX_APPLICATION_NAME_SIZE] = {0};
 // Extra zones mirror the app's SETTINGS only (which zone, where), never a whole
 // ProviderExtraZone: its swapchain, bridges and swapchain_created belong to the session
 // that created them. A zone set while a session ran used to carry them into the next
@@ -5243,7 +5246,11 @@ int dxr_prov_session_start(const char *runtime_json_path,
 	s_ps.gipa(XR_NULL_HANDLE, "xrCreateInstance", &fn_create);
 	if (!fn_create) { ps_log("[DisplayXR-PROV] xrCreateInstance unresolved\n"); return 0; }
 	XrInstanceCreateInfo ici = {XR_TYPE_INSTANCE_CREATE_INFO};
-	strncpy(ici.applicationInfo.applicationName, "DisplayXR Unity Provider", XR_MAX_APPLICATION_NAME_SIZE - 1);
+	// The app's own name (#525): the runtime groups an app's connections, titles a tile
+	// whose window has no title, and names an app-share source by it.
+	strncpy(ici.applicationInfo.applicationName, s_app_name[0] ? s_app_name : "DisplayXR Unity Provider",
+	        XR_MAX_APPLICATION_NAME_SIZE - 1);
+	ps_log("[DisplayXR-PROV] applicationName '%s'\n", ici.applicationInfo.applicationName);
 	ici.applicationInfo.applicationVersion = 1;
 	strncpy(ici.applicationInfo.engineName, "Unity", XR_MAX_ENGINE_NAME_SIZE - 1);
 	ici.applicationInfo.engineVersion = 1;
@@ -6623,6 +6630,20 @@ void dxr_prov_set_transparent_background(int enable)
 }
 
 int dxr_prov_wants_transparent(void) { return s_ps.transparent_requested; }
+
+// The app's own name for xrCreateInstance (#525). Set from C# BEFORE the session starts.
+// Cut to XR_MAX_APPLICATION_NAME_SIZE - 1 bytes, never inside a UTF-8 character: if the
+// first byte left out is a continuation byte, back up to the start of its character.
+void dxr_prov_set_app_name(const char *name_utf8)
+{
+	size_t n = name_utf8 ? strlen(name_utf8) : 0;
+	if (n > sizeof(s_app_name) - 1) {
+		n = sizeof(s_app_name) - 1;
+		while (n > 0 && ((unsigned char)name_utf8[n] & 0xC0) == 0x80) n--;
+	}
+	if (n > 0) memcpy(s_app_name, name_utf8, n);
+	s_app_name[n] = '\0';
+}
 
 // --- Zones (#166 Phase B) ---------------------------------------------------
 // Define the single 3D-zone rect (client-window px, top-left origin). The locate
