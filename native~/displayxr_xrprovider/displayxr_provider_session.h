@@ -286,6 +286,13 @@ DISPLAYXR_EXPORT void dxr_prov_set_transparent_background(int enable);
 /// would drag the overlay off-screen once the transparent path cloaks Unity).
 int dxr_prov_wants_transparent(void);
 
+/// The app's own name, sent as xrCreateInstance's applicationName (#525). UTF-8,
+/// NUL-terminated. Set from C# BEFORE the session starts (the loader passes
+/// Application.productName). Cut to 127 bytes on a character boundary; NULL or empty
+/// sends the fixed "DisplayXR Unity Provider". A file static: it survives the
+/// session_start reset.
+DISPLAYXR_EXPORT void dxr_prov_set_app_name(const char *name_utf8);
+
 /// Set the single 3D-zone rect (client-window px, top-left origin) the runtime
 /// frames the Kooima 3D into (#166 Phase B). The locate chains XrDisplayZoneDXR in
 /// front of the view-rig and submit chains the same zone on the projection layer;

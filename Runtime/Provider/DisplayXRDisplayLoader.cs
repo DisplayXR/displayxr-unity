@@ -225,6 +225,11 @@ namespace DisplayXR
             // the ordinary discrete path.
             DisplayXRGpuPreference.Apply();
 
+            // Send the app's own name to xrCreateInstance (#525), as the Unreal plug-in sends
+            // its project name. A native plug-in older than this export keeps the fixed name.
+            try { DisplayXRProviderNative.dxr_prov_set_app_name(Application.productName); }
+            catch (System.EntryPointNotFoundException) { }
+
             // Pick the stereo render mode BEFORE creating/starting the subsystem so
             // the native GfxStart (which reads it) sees the right value (#166 task #8).
             // URP and HDRP render Single-Pass-Instanced on every supported platform/API;
