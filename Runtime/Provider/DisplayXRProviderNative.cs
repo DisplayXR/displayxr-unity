@@ -493,6 +493,15 @@ namespace DisplayXR
         [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
         public static extern System.IntPtr dxr_prov_get_render_event_func();
 
+        /// <summary>
+        /// (#507) Render-event callback for <c>CommandBuffer.IssuePluginEventAndData</c>
+        /// (<c>DisplayXRMirrorPrewarm</c>, editor only): resolves the Game view's mirror target on
+        /// Unity's render thread ahead of the native mirror blit. Zero where it does not apply (not
+        /// D3D12, or turned off by DISPLAYXR_PROV_MIRROR_PREWARM=0 / DISPLAYXR_PROV_MIRROR_RT_CACHE=0).
+        /// </summary>
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern System.IntPtr dxr_prov_get_mirror_prewarm_event_func();
+
         /// <summary>Event id: copy the Local2D canvas RT into its Vulkan overlay bridge.
         /// Keep in sync with DXR_EVENT_VK_OVERLAY_COPY_LOCAL2D (displayxr_unity_plugin.cpp).</summary>
         public const int kVkOverlayCopyLocal2DEvent = 0x44585201;

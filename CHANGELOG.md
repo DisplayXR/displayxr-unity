@@ -10,6 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - **The runtime now sees the app's own name (#525).** The provider sent the fixed name `DisplayXR Unity Provider` as `applicationName` to `xrCreateInstance`, so every Unity app reached the runtime under the same name. It now sends `Application.productName`, cut to 127 bytes on a UTF-8 character boundary, and the fixed name only when the product name is empty. The runtime groups an app's connections, titles a workspace tile whose window has no title, and names an app-share source by this name. The Unreal plug-in sends its project name the same way since v0.13.1. New native export `dxr_prov_set_app_name`; with an older native binary the loader keeps the fixed name.
 
+### Fixed
+- **Editor on D3D12: the last "Back buffer can only be retrieved on the gfx worker thread!" errors (#507).** Since 2.40.2 the native mirror blit looks the Game view's render target up once per new target, which left one error at each Play start, each Game view resize and each dock / undock (which restarts the provider): Unity calls the blit on a thread that is neither the main nor the render thread, and `TextureFromRenderBuffer` logs the error from there. In the editor on D3D12, the new `DisplayXRMirrorPrewarm` has Unity's render thread look the target up first, only at those moments, and from there the same call logs nothing. The blit takes that resource when its render buffer and size match its own and Unity still holds it, and otherwise looks the target up itself as before (one error, as in 2.40.4). Players, other graphics APIs and the D3D11 blit are unchanged. `DISPLAYXR_PROV_MIRROR_PREWARM=0` turns it off. New native export `dxr_prov_get_mirror_prewarm_event_func`; with an older native binary nothing changes.
+
 ## [2.40.4] - 2026-12-11
 
 ### Fixed

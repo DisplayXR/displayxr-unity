@@ -18,6 +18,7 @@
 
 #include <atomic>  // (#459) calibration-marker state, main thread -> graphics thread
 #include <chrono>  // steady_clock (non-Windows monotonic clock)
+#include <mutex>   // (#507 prewarm) mirror target cache: render thread vs the blit's thread
 #include <stdlib.h> // getenv — Windows gets it via windows.h, Linux does not
 
 #ifdef _WIN32
@@ -190,6 +191,54 @@ static void mirror_rt_cache_drop()
 	if (s_mrt_res) { s_mrt_res->Release(); s_mrt_res = nullptr; }
 	s_mrt_rb = nullptr;
 	s_mrt_w = s_mrt_h = 0;
+}
+// (#507 prewarm) The one lookup the cache leaves (Play start, each Game view resize, each
+// provider restart) still ran on the blit's thread and logged the error once. In the editor on
+// D3D12, C# (DisplayXRMirrorPrewarm) issues DXR_EVENT_MIRROR_PREWARM with the Game view's render
+// buffer (Display.main.colorBuffer, read on the main thread that frame) when it may have changed,
+// so the lookup runs on Unity's render thread, where it logs nothing, before the frame's blit.
+// The event is queued in order with Unity's own render commands, so a render buffer the main
+// thread releases later in the frame is still valid when it runs. mirror_rt_resource adopts that
+// resource only when its render buffer AND its size match the blit's own and Unity still holds
+// it; otherwise it looks the target up as before, so the worst case is the behaviour without
+// this. The slot never holds the resource the cache holds: the cache's "Unity let go" probe
+// counts on being the only extra reference. Events are taken only from GfxStart to GfxStop, so
+// nothing is held while the provider is stopped.
+// DISPLAYXR_PROV_MIRROR_PREWARM=0 turns it off (C# then issues nothing either).
+#define DXR_EVENT_MIRROR_PREWARM      0x44585230 // keep in sync with DisplayXRMirrorPrewarm.cs
+#define DXR_EVENT_MIRROR_PREWARM_DROP 0x44585231
+static std::mutex      s_mrt_mu;           // guards s_mrt_*, s_pw_res/rb/w/h and s_pw_live
+static void           *s_pw_rb  = nullptr;
+static uint64_t        s_pw_w   = 0;
+static uint32_t        s_pw_h   = 0;
+static ID3D12Resource *s_pw_res = nullptr; // AddRef'd by us
+static bool            s_pw_live = false;  // GfxStart .. GfxStop
+// C# asked for the event callback (editor, D3D12): only then does a lookup log why the slot did
+// not serve it. Players never ask, and keep #515's log lines only.
+static std::atomic<bool> s_pw_requested{false};
+static void mirror_prewarm_drop_locked()
+{
+	if (s_pw_res) { s_pw_res->Release(); s_pw_res = nullptr; }
+	s_pw_rb = nullptr;
+	s_pw_w = 0; s_pw_h = 0;
+}
+static bool mirror_rt_cache_enabled()
+{
+	static int s_cache_env = -1;
+	if (s_cache_env < 0) {
+		const char *e = getenv("DISPLAYXR_PROV_MIRROR_RT_CACHE");
+		s_cache_env = (e && e[0] == '0') ? 0 : 1; // default ON
+	}
+	return s_cache_env == 1;
+}
+static bool mirror_prewarm_enabled()
+{
+	static int s_pw_env = -1;
+	if (s_pw_env < 0) {
+		const char *e = getenv("DISPLAYXR_PROV_MIRROR_PREWARM");
+		s_pw_env = (e && e[0] == '0') ? 0 : 1; // default ON
+	}
+	return s_pw_env == 1 && mirror_rt_cache_enabled();
 }
 // (#480) D3D12 mirror copy (woven -> TYPELESS sRGB-viewable copy for Unity's own blit). A
 // small ring of allocators, each reused only once the frame that used it has completed.
@@ -954,6 +1003,12 @@ GfxStart(UnitySubsystemHandle handle, void *userData, UnityXRRenderingCapabiliti
 {
 	(void)userData;
 	s_handle = handle;
+#ifdef _WIN32
+	{
+		std::lock_guard<std::mutex> g(s_mrt_mu);
+		s_pw_live = true; // (#507 prewarm) take the render thread's lookups from here to GfxStop
+	}
+#endif
 	if (caps) {
 		// Match the gated render mode (set from C# before the subsystem starts):
 		// SPI on URP+Win+D3D12, MultiPass on BiRP/other (SPI renders opaque geometry
@@ -1721,7 +1776,12 @@ GfxStop(UnitySubsystemHandle handle, void *userData)
 #ifdef _WIN32
 	if (s_mblit_list)  { s_mblit_list->Release();  s_mblit_list  = nullptr; }
 	if (s_mblit_alloc) { s_mblit_alloc->Release(); s_mblit_alloc = nullptr; }
-	mirror_rt_cache_drop(); // (#507)
+	{
+		std::lock_guard<std::mutex> g(s_mrt_mu);
+		mirror_rt_cache_drop(); // (#507)
+		mirror_prewarm_drop_locked(); // (#507 prewarm)
+		s_pw_live = false;
+	}
 	if (s_mcopy_list)  { s_mcopy_list->Release();  s_mcopy_list  = nullptr; } // (#480)
 	for (int i = 0; i < PROV_MCOPY_RING; i++) {
 		if (s_mcopy_alloc[i]) { s_mcopy_alloc[i]->Release(); s_mcopy_alloc[i] = nullptr; }
@@ -2980,35 +3040,177 @@ static UnityXRRenderTextureId gvstamp_query_tex_id(int32_t cx, int32_t cy, int32
 template <typename Iface>
 static ID3D12Resource *mirror_rt_resource(Iface *gfx, const UnityXRMirrorViewRenderTargetDescriptor *d)
 {
-	static int s_cache_env = -1;
-	if (s_cache_env < 0) {
-		const char *e = getenv("DISPLAYXR_PROV_MIRROR_RT_CACHE");
-		s_cache_env = (e && e[0] == '0') ? 0 : 1; // default ON
+	if (!mirror_rt_cache_enabled()) return gfx->TextureFromRenderBuffer(d->rtNative);
+	// Under the lock: refcount probes and pointer moves only. No Unity call and no logging
+	// while it is held (the render thread takes it in on_mirror_prewarm_event).
+	char note[360]; note[0] = 0;
+	ID3D12Resource *adopted = nullptr;
+	{
+		std::lock_guard<std::mutex> g(s_mrt_mu);
+		if (s_mrt_res && s_mrt_rb == (void *)d->rtNative &&
+		    s_mrt_w == d->rtScaledWidth && s_mrt_h == d->rtScaledHeight) {
+			// AddRef returns the count with the probe's own reference: ours + the probe + Unity's.
+			// 2 means Unity has let the resource go (resized or recreated at the same size).
+			const ULONG refs = s_mrt_res->AddRef();
+			s_mrt_res->Release();
+			if (refs > 2) return s_mrt_res;
+		}
+		mirror_rt_cache_drop();
+		// (#507 prewarm) The render thread may have resolved this very target already.
+		if (mirror_prewarm_enabled() && s_pw_requested.load()) {
+			const char *why = nullptr;
+			if (!s_pw_res) why = "none";
+			else if (s_pw_rb != (void *)d->rtNative) why = "ptr";
+			else if (s_pw_w != d->rtScaledWidth || s_pw_h != d->rtScaledHeight) why = "size";
+			else {
+				const ULONG refs = s_pw_res->AddRef(); // the slot's + the probe + Unity's
+				s_pw_res->Release();
+				if (refs <= 2) why = "released";
+			}
+			if (!why) {
+				adopted = s_pw_res; // the slot's reference moves to the cache
+				s_mrt_res = s_pw_res;
+				s_mrt_rb = (void *)d->rtNative;
+				s_mrt_w = d->rtScaledWidth;
+				s_mrt_h = d->rtScaledHeight;
+				s_pw_res = nullptr; s_pw_rb = nullptr; s_pw_w = 0; s_pw_h = 0;
+				snprintf(note, sizeof(note), "[DisplayXR-PROV] mirror target: prewarmed (match) ptr=%p %ux%u, no lookup on the blit's thread (blit thread %lu)\n",
+				         (void *)d->rtNative, (unsigned)d->rtScaledWidth, (unsigned)d->rtScaledHeight, (unsigned long)GetCurrentThreadId());
+			} else {
+				snprintf(note, sizeof(note), "[DisplayXR-PROV] mirror target: fallback lookup (reason: %s; blit ptr=%p %ux%u, prewarmed ptr=%p %llux%u) (blit thread %lu)\n",
+				         why, (void *)d->rtNative, (unsigned)d->rtScaledWidth, (unsigned)d->rtScaledHeight,
+				         s_pw_rb, (unsigned long long)s_pw_w, (unsigned)s_pw_h, (unsigned long)GetCurrentThreadId());
+				mirror_prewarm_drop_locked(); // stale or not this target: let it go
+			}
+		}
 	}
-	if (!s_cache_env) return gfx->TextureFromRenderBuffer(d->rtNative);
-	if (s_mrt_res && s_mrt_rb == (void *)d->rtNative &&
-	    s_mrt_w == d->rtScaledWidth && s_mrt_h == d->rtScaledHeight) {
-		// AddRef returns the count with the probe's own reference: ours + the probe + Unity's.
-		// 2 means Unity has let the resource go (resized or recreated at the same size).
-		const ULONG refs = s_mrt_res->AddRef();
-		s_mrt_res->Release();
-		if (refs > 2) return s_mrt_res;
-	}
-	mirror_rt_cache_drop();
+	if (note[0]) prov_log(note);
+	if (adopted) return adopted;
+
 	ID3D12Resource *rt = gfx->TextureFromRenderBuffer(d->rtNative); // not AddRef'd by Unity
 	if (rt) {
 		rt->AddRef();
-		s_mrt_res = rt;
-		s_mrt_rb = (void *)d->rtNative;
-		s_mrt_w = d->rtScaledWidth;
-		s_mrt_h = d->rtScaledHeight;
+		{
+			std::lock_guard<std::mutex> g(s_mrt_mu);
+			mirror_rt_cache_drop();
+			s_mrt_res = rt;
+			s_mrt_rb = (void *)d->rtNative;
+			s_mrt_w = d->rtScaledWidth;
+			s_mrt_h = d->rtScaledHeight;
+			// The render thread may have stored the same resource meanwhile: one extra reference
+			// besides the cache's would hide "Unity let go" from the probe above.
+			if (s_pw_res == rt) mirror_prewarm_drop_locked();
+		}
 		const D3D12_RESOURCE_DESC rd = rt->GetDesc();
-		char b[200];
-		snprintf(b, sizeof(b), "[DisplayXR-PROV] native mirror: target resolved (%ux%u, resource %llux%u, format %d)\n",
-		         (unsigned)d->rtScaledWidth, (unsigned)d->rtScaledHeight, (unsigned long long)rd.Width, rd.Height, (int)rd.Format);
+		char b[240];
+		snprintf(b, sizeof(b), "[DisplayXR-PROV] native mirror: target resolved (%ux%u, resource %llux%u, format %d) (blit thread %lu)\n",
+		         (unsigned)d->rtScaledWidth, (unsigned)d->rtScaledHeight, (unsigned long long)rd.Width, rd.Height, (int)rd.Format,
+		         (unsigned long)GetCurrentThreadId());
 		prov_log(b);
 	}
 	return rt;
+}
+
+// (#507 prewarm) Unity's render thread, from CommandBuffer.IssuePluginEventAndData
+// (DisplayXRMirrorPrewarm). data = the Game view's UnityRenderBuffer (Display.main.colorBuffer).
+static void UNITY_INTERFACE_API on_mirror_prewarm_event(int eventId, void *data)
+{
+	if (eventId == DXR_EVENT_MIRROR_PREWARM_DROP) {
+		bool had = false;
+		{
+			std::lock_guard<std::mutex> g(s_mrt_mu);
+			had = s_pw_res != nullptr;
+			mirror_prewarm_drop_locked();
+		}
+		if (had) prov_log("[DisplayXR-PROV] mirror prewarm: slot released (Play Mode ended)\n");
+		return;
+	}
+	if (eventId != DXR_EVENT_MIRROR_PREWARM || !data || !s_ifaces) return;
+	if (!mirror_prewarm_enabled() || native_mirror_backend() != kNativeMirrorD3D12) return;
+	{
+		// Provider stopped (between Play sessions, or app code stopped XR): no blit will take
+		// it, so do not hold Unity's target. C# issues again after the next GfxStart.
+		std::lock_guard<std::mutex> g(s_mrt_mu);
+		if (!s_pw_live) return;
+	}
+	ID3D12Resource *res = nullptr;
+	if (IUnityGraphicsD3D12v8 *v8 = s_ifaces->Get<IUnityGraphicsD3D12v8>())
+		res = v8->TextureFromRenderBuffer((UnityRenderBuffer)data);
+	else if (IUnityGraphicsD3D12v7 *v7 = s_ifaces->Get<IUnityGraphicsD3D12v7>())
+		res = v7->TextureFromRenderBuffer((UnityRenderBuffer)data);
+	const unsigned long tid = (unsigned long)GetCurrentThreadId();
+	if (!res) {
+		char m[200];
+		snprintf(m, sizeof(m), "[DisplayXR-PROV] mirror prewarm: ptr=%p did not resolve (TextureFromRenderBuffer returned null) (render thread %lu)\n", data, tid);
+		prov_log(m);
+		return;
+	}
+	const D3D12_RESOURCE_DESC rd = res->GetDesc();
+	int what = 0; // 0 nothing new, 1 stored, 2 already the blit's cached target (first time)
+	static const void *s_noted = nullptr; // compared only, never dereferenced
+	{
+		std::lock_guard<std::mutex> g(s_mrt_mu);
+		if (!s_pw_live) {
+			what = 0; // GfxStop ran during the lookup
+		} else if (res == s_mrt_res) {
+			what = (s_noted == res) ? 0 : 2;
+			s_noted = res;
+			if (s_pw_res == res) mirror_prewarm_drop_locked();
+		} else if (res == s_pw_res && data == s_pw_rb) {
+			what = 0;
+		} else {
+			mirror_prewarm_drop_locked();
+			res->AddRef();
+			s_pw_res = res;
+			s_pw_rb = data;
+			s_pw_w = rd.Width;
+			s_pw_h = rd.Height;
+			what = 1;
+		}
+	}
+	if (what == 0) return;
+	char m[260];
+	snprintf(m, sizeof(m), "[DisplayXR-PROV] mirror prewarm: ptr=%p resource %llux%u format %d %s (render thread %lu)\n",
+	         data, (unsigned long long)rd.Width, rd.Height, (int)rd.Format,
+	         what == 1 ? "resolved and held for the next lookup" : "is already the blit's cached target", tid);
+	prov_log(m);
+}
+
+// Called at plugin load (initialisation, as ConfigureEvent asks): the prewarm events only read,
+// so no queue access and no command-buffer state; worker threads synced so the event is not
+// interleaved with a graphics job that is using the target.
+static void mirror_prewarm_configure_events()
+{
+	if (!s_ifaces || displayxr_unity_get_renderer() != kUnityGfxRendererD3D12) return;
+	UnityD3D12PluginEventConfig cfg = {};
+	cfg.graphicsQueueAccess = kUnityD3D12GraphicsQueueAccess_DontCare;
+	cfg.flags = kUnityD3D12EventConfigFlag_SyncWorkerThreads;
+	cfg.ensureActiveRenderTextureIsBound = false;
+	const char *how = nullptr;
+	if (IUnityGraphicsD3D12v8 *v8 = s_ifaces->Get<IUnityGraphicsD3D12v8>()) {
+		v8->ConfigureEvent(DXR_EVENT_MIRROR_PREWARM, &cfg);
+		v8->ConfigureEvent(DXR_EVENT_MIRROR_PREWARM_DROP, &cfg);
+		how = "v8";
+	} else if (IUnityGraphicsD3D12v7 *v7 = s_ifaces->Get<IUnityGraphicsD3D12v7>()) {
+		v7->ConfigureEvent(DXR_EVENT_MIRROR_PREWARM, &cfg);
+		v7->ConfigureEvent(DXR_EVENT_MIRROR_PREWARM_DROP, &cfg);
+		how = "v7";
+	}
+	if (how) {
+		char m[160];
+		snprintf(m, sizeof(m), "[DisplayXR-PROV] mirror prewarm: render events configured (IUnityGraphicsD3D12%s)\n", how);
+		prov_log(m);
+	}
+}
+
+// (#507 prewarm) For CommandBuffer.IssuePluginEventAndData. Null where it does not apply (not
+// D3D12, or DISPLAYXR_PROV_MIRROR_PREWARM=0 / DISPLAYXR_PROV_MIRROR_RT_CACHE=0): C# then issues
+// nothing.
+extern "C" DISPLAYXR_EXPORT UnityRenderingEventAndData dxr_prov_get_mirror_prewarm_event_func(void)
+{
+	if (!mirror_prewarm_enabled() || native_mirror_backend() != kNativeMirrorD3D12) return nullptr;
+	s_pw_requested.store(true);
+	return on_mirror_prewarm_event;
 }
 
 static UnitySubsystemErrorCode UNITY_INTERFACE_API
@@ -3714,6 +3916,9 @@ extern "C" void displayxr_register_xr_display_provider(IUnityInterfaces *ifaces)
 {
 	s_ifaces = ifaces;
 	if (!s_ifaces) return;
+#ifdef _WIN32
+	mirror_prewarm_configure_events(); // (#507 prewarm) plugin load = initialisation
+#endif
 	s_display = s_ifaces->Get<IUnityXRDisplayInterface>();
 	if (!s_display) {
 		prov_log("[DisplayXR-PROV] IUnityXRDisplayInterface unavailable\n");
