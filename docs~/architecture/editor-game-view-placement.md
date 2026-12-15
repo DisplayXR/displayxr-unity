@@ -233,11 +233,26 @@ says, once per session, in `%TEMP%\displayxr_prov_native.log`:
 | `OFFERED to Unity (nativeBlitAvailable=1; query mode=.. mirrorRtDesc=yes/NULL rtNative=..)` | the first query that offered the native blit. `mirrorRtDesc=NULL`: a scriptable pipeline asked; `yes`: the engine's own mirror path |
 | `BlitToMirrorViewRenderTarget CALLED (mode=.. rtDesc=.. rtNative=.., after N queries ...)` | Unity called the native blit, first time |
 | `shader-blit ACTIVE ...` | it drew |
-| `target resolved (WxH, resource WxH, format F)` | D3D12: the Game view's render target was looked up (`TextureFromRenderBuffer`), at the first blit and again after each resize. Unity logs "Back buffer can only be retrieved on the gfx worker thread!" once for each such line, because it calls the blit off its render thread; the result is cached between them (#507). `DISPLAYXR_PROV_MIRROR_RT_CACHE=0` looks it up on every call again |
+| `target resolved (WxH, resource WxH, format F)` | D3D12: the blit looked the Game view's render target up itself (`TextureFromRenderBuffer`), because the render thread had not resolved it first (below). Unity logs "Back buffer can only be retrieved on the gfx worker thread!" once for each such line, because it calls the blit off its render thread; the result is cached until the target changes (#507). `DISPLAYXR_PROV_MIRROR_RT_CACHE=0` looks it up on every call again |
 | `BlitToMirrorViewRenderTarget returned without drawing: <cause> (reason R, ...)` | it was called and left early; one line per distinct cause: `DISPLAYXR_PROV_NATIVE_MIRROR=0`, no woven texture, no render target descriptor, `rtNative` null, no D3D12 interface (the editor is on D3D11 or Vulkan), no device, `TextureFromRenderBuffer` null, woven texture not open, empty canvas |
 | `... did not draw: the blit pipeline could not be built` / `the command allocator / list ...` | it got as far as drawing and failed |
 | `using IUnityGraphicsD3D12v7 (no v8 in this editor)` | an editor without the v8 interface (2022.3): the blit used to return there; it now runs on v7 |
 | `NEVER CALLED - Unity asked for the mirror blit 240 times, was offered the native blit each time and has not called BlitToMirrorViewRenderTarget once` | this pipeline does not use the native blit: the marker goes through Unity's own blit (next section) |
+
+In the editor on D3D12, `DisplayXRMirrorPrewarm` has Unity's render thread resolve the Game
+view's target first, when Play starts, when the Game view's size or render buffer changes and
+when a dock / undock restarts the provider. The render thread's lookup logs nothing, so a new
+target costs no error. The blit takes that resource only when its render buffer and size match
+and Unity still holds it; otherwise it looks the target up itself as before (#507).
+`DISPLAYXR_PROV_MIRROR_PREWARM=0` turns this off. Its lines:
+
+| Line (`[DisplayXR-PROV] ...`) | Meaning |
+|---|---|
+| `mirror prewarm: render events configured (IUnityGraphicsD3D12v8)` | at plug-in load: the render-thread events are set up |
+| `mirror prewarm: ptr=P resource WxH format F resolved and held for the next lookup (render thread T)` | the render thread resolved a new target |
+| `mirror target: prewarmed (match) ptr=P WxH, no lookup on the blit's thread (blit thread T)` | the blit took it: no error |
+| `mirror target: fallback lookup (reason: none / ptr / size / released; ...)` | the blit looked the target up itself (one error): nothing was resolved, or it was another render buffer, another size, or a resource Unity no longer holds |
+| `mirror prewarm: ptr=P ... is already the blit's cached target` | the render thread resolved the target the blit already holds; logged once per target |
 
 When no marker frame is drawn at all, the calibration line carries the same state, and the
 account of the other path next to it:
