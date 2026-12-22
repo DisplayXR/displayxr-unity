@@ -460,82 +460,125 @@ namespace DisplayXR
         // Drawing primitives
         // -----------------------------------------------------------------
 
+        /// <summary>Line widths of the rig gizmos, in px.</summary>
+        public const float FrustumThickness = 2f, PlaneThickness = 3f;
+
+        /// <summary>The combined frustum's color, on both rigs.</summary>
+        public static readonly Color FrustumColor = new Color(1f, 1f, 1f, 0.9f);
+
         /// <summary>
-        /// Asymmetric (Kooima) frustum: per-eye truncated pyramid bounded by
-        /// the near, display, and far planes. The near and far planes are
-        /// parallel to the display plane (i.e. perpendicular to the display
-        /// normal) — NOT perpendicular to each eye-corner ray. Drawing them
-        /// along the rays would tilt them, which is incorrect for off-axis
-        /// projection.
+        /// One frustum around every view's (Kooima) frustum, instead of one per eye. All views
+        /// share the convergence-plane rectangle, so in front of it the outer edges run from the
+        /// outermost eyes to its corners. Behind it the extents swap sides (the left edge belongs
+        /// to the rightmost eye), so the volume opens slightly wider past the plane.
         ///
-        /// nearDist and farDist are perpendicular distances from the eye to
-        /// the near/far planes, in display-normal direction (i.e. world
-        /// meters along the display's forward axis). farDist is clamped to
-        /// keep the gizmo legible — the actual rendered far plane may sit
-        /// further out.
+        /// Near and far are parallel to the convergence plane, not perpendicular to each eye's
+        /// rays: that is how an off-axis projection clips. Both are clamped to keep the gizmo
+        /// legible, so the camera's real far plane may sit further out.
         /// </summary>
-        public static void DrawAsymmetricFrustum(
-            Vector3 eye,
+        public static void DrawCombinedFrustum(
+            Vector3[] eyes, int count,
             Vector3 cBL, Vector3 cBR, Vector3 cTR, Vector3 cTL,
             float nearDist, float farDist,
             Color color)
         {
-            // Display plane center + normal. Normal flipped to point toward
-            // the eye if needed, so signedDist is positive.
-            Vector3 planeCenter = (cBL + cBR + cTR + cTL) * 0.25f;
-            Vector3 planeNormal = Vector3.Cross(cBR - cBL, cTL - cBL).normalized;
-            float signedDist = Vector3.Dot(eye - planeCenter, planeNormal);
-            if (signedDist < 0f)
+            const float thickness = FrustumThickness;
+            if (eyes == null || count <= 0) return;
+            Vector3 center = (cBL + cBR + cTR + cTL) * 0.25f;
+            Vector3 right = (cBR - cBL).normalized, up = (cTL - cBL).normalized;
+            float hw = (cBR - cBL).magnitude * 0.5f, hh = (cTL - cBL).magnitude * 0.5f;
+            Vector3 toEyes = Vector3.Cross(right, up).normalized;
+            if (Vector3.Dot(eyes[0] - center, toEyes) < 0f) toEyes = -toEyes;
+
+            // Distance from the plane to the closest eye, and the outermost eyes.
+            float dMin = float.PositiveInfinity;
+            int left = 0, rightmost = 0;
+            for (int i = 0; i < count; i++)
             {
-                planeNormal = -planeNormal;
-                signedDist = -signedDist;
+                dMin = Mathf.Min(dMin, Vector3.Dot(eyes[i] - center, toEyes));
+                float x = Vector3.Dot(eyes[i] - center, right);
+                if (x < Vector3.Dot(eyes[left] - center, right)) left = i;
+                if (x > Vector3.Dot(eyes[rightmost] - center, right)) rightmost = i;
             }
-            float dDisp = signedDist;
-            if (dDisp < 1e-4f) return; // eye coplanar with display, degenerate
+            if (dMin < 1e-4f) return; // an eye on or behind the plane, degenerate
 
-            // Clamp so the frustum stays inside a reasonable visual envelope.
-            // Near stays in front of the display (between eye and display);
-            // far sits 1.5-3× display distance past the display.
-            float nSafe = Mathf.Clamp(nearDist, 0.001f, dDisp * 0.5f);
-            float fSafe = Mathf.Clamp(farDist, dDisp * 1.5f, dDisp * 3f);
+            float nSafe = Mathf.Clamp(nearDist, 0.001f, dMin * 0.5f);
+            float fSafe = Mathf.Clamp(farDist, dMin * 1.5f, dMin * 3f);
 
-            float tN = nSafe / dDisp;
-            float tF = fSafe / dDisp;
+            // Corners BL, BR, TR, TL of the box around every view, `offset` from the plane
+            // (positive toward the eyes).
+            Vector3[] Section(float offset)
+            {
+                float x0 = float.PositiveInfinity, x1 = float.NegativeInfinity;
+                float y0 = float.PositiveInfinity, y1 = float.NegativeInfinity;
+                for (int i = 0; i < count; i++)
+                {
+                    Vector3 e = eyes[i] - center;
+                    float d = Vector3.Dot(e, toEyes);
+                    float t = (d - offset) / d;
+                    float ex = Vector3.Dot(e, right) * (1f - t), ey = Vector3.Dot(e, up) * (1f - t);
+                    x0 = Mathf.Min(x0, ex - hw * t); x1 = Mathf.Max(x1, ex + hw * t);
+                    y0 = Mathf.Min(y0, ey - hh * t); y1 = Mathf.Max(y1, ey + hh * t);
+                }
+                Vector3 c = center + toEyes * offset;
+                return new[] { c + right * x0 + up * y0, c + right * x1 + up * y0,
+                               c + right * x1 + up * y1, c + right * x0 + up * y1 };
+            }
 
-            Vector3 nBL = eye + tN * (cBL - eye);
-            Vector3 nBR = eye + tN * (cBR - eye);
-            Vector3 nTR = eye + tN * (cTR - eye);
-            Vector3 nTL = eye + tN * (cTL - eye);
-            Vector3 fBL = eye + tF * (cBL - eye);
-            Vector3 fBR = eye + tF * (cBR - eye);
-            Vector3 fTR = eye + tF * (cTR - eye);
-            Vector3 fTL = eye + tF * (cTL - eye);
+            Vector3[] near = Section(dMin - nSafe);
+            Vector3[] plane = { cBL, cBR, cTR, cTL };
+            Vector3[] far = Section(dMin - fSafe);
+            for (int i = 0; i < 4; i++)
+            {
+                Vector3 eye = eyes[i == 0 || i == 3 ? left : rightmost];
+                int next = (i + 1) % 4;
+                DrawThickLine(eye, near[i], color, thickness);
+                DrawThickLine(near[i], plane[i], color, thickness);
+                DrawThickLine(plane[i], far[i], color, thickness);
+                DrawThickLine(near[i], near[next], color, thickness);
+                DrawThickLine(far[i], far[next], color, thickness);
+            }
+            if (left != rightmost) DrawThickLine(eyes[left], eyes[rightmost], color, thickness);
+        }
 
+        /// <summary>The convergence plane's (or virtual display's) outline.</summary>
+        public static void DrawPlaneOutline(Vector3 bl, Vector3 br, Vector3 tr, Vector3 tl, Color color)
+        {
+            DrawThickLine(bl, br, color, PlaneThickness);
+            DrawThickLine(br, tr, color, PlaneThickness);
+            DrawThickLine(tr, tl, color, PlaneThickness);
+            DrawThickLine(tl, bl, color, PlaneThickness);
+        }
+
+        /// <summary>
+        /// A smooth line, <paramref name="thickness"/> px wide, faded where scene geometry covers
+        /// it. The thin Gizmos line under it keeps the rig pickable: Handles lines drawn from
+        /// OnDrawGizmos are not.
+        /// </summary>
+        public static void DrawThickLine(Vector3 a, Vector3 b, Color color, float thickness)
+        {
             Gizmos.color = color;
+            Gizmos.DrawLine(a, b);
 
-            // Apex edges: eye → 4 near corners.
-            Gizmos.DrawLine(eye, nBL);
-            Gizmos.DrawLine(eye, nBR);
-            Gizmos.DrawLine(eye, nTR);
-            Gizmos.DrawLine(eye, nTL);
+            Color savedColor = UnityEditor.Handles.color;
+            var savedZTest = UnityEditor.Handles.zTest;
+            Matrix4x4 savedMatrix = UnityEditor.Handles.matrix;
+            UnityEditor.Handles.matrix = Matrix4x4.identity;
 
-            // Near plane rectangle.
-            Gizmos.DrawLine(nBL, nBR);
-            Gizmos.DrawLine(nBR, nTR);
-            Gizmos.DrawLine(nTR, nTL);
-            Gizmos.DrawLine(nTL, nBL);
+            // The dark edge keeps a light line visible over a bright scene.
+            UnityEditor.Handles.zTest = UnityEngine.Rendering.CompareFunction.LessEqual;
+            UnityEditor.Handles.color = new Color(0f, 0f, 0f, color.a * 0.35f);
+            UnityEditor.Handles.DrawLine(a, b, thickness + 2f);
+            UnityEditor.Handles.color = color;
+            UnityEditor.Handles.DrawLine(a, b, thickness);
 
-            // Connecting edges near → far (pass through the display plane).
-            Gizmos.DrawLine(nBL, fBL);
-            Gizmos.DrawLine(nBR, fBR);
-            Gizmos.DrawLine(nTR, fTR);
-            Gizmos.DrawLine(nTL, fTL);
+            UnityEditor.Handles.zTest = UnityEngine.Rendering.CompareFunction.Greater;
+            UnityEditor.Handles.color = new Color(color.r, color.g, color.b, color.a * 0.2f);
+            UnityEditor.Handles.DrawLine(a, b, thickness);
 
-            // Far plane rectangle.
-            Gizmos.DrawLine(fBL, fBR);
-            Gizmos.DrawLine(fBR, fTR);
-            Gizmos.DrawLine(fTR, fTL);
-            Gizmos.DrawLine(fTL, fBL);
+            UnityEditor.Handles.matrix = savedMatrix;
+            UnityEditor.Handles.zTest = savedZTest;
+            UnityEditor.Handles.color = savedColor;
         }
 
         public static void DrawEyeGlyph(
@@ -610,21 +653,20 @@ namespace DisplayXR
             br = rig.TransformPoint(new Vector3(+halfW, -halfH, z));
             tr = rig.TransformPoint(new Vector3(+halfW, +halfH, z));
             tl = rig.TransformPoint(new Vector3(-halfW, +halfH, z));
-            Gizmos.color = color;
-            Gizmos.DrawLine(bl, br);
-            Gizmos.DrawLine(br, tr);
-            Gizmos.DrawLine(tr, tl);
-            Gizmos.DrawLine(tl, bl);
+            DrawThickLine(bl, br, color, FrustumThickness);
+            DrawThickLine(br, tr, color, FrustumThickness);
+            DrawThickLine(tr, tl, color, FrustumThickness);
+            DrawThickLine(tl, bl, color, FrustumThickness);
         }
 
         static void JoinRects(Color color, Vector3 aBL, Vector3 aBR, Vector3 aTR, Vector3 aTL,
                               Vector3 bBL, Vector3 bBR, Vector3 bTR, Vector3 bTL)
         {
-            Gizmos.color = new Color(color.r, color.g, color.b, color.a * 0.45f);
-            Gizmos.DrawLine(aBL, bBL);
-            Gizmos.DrawLine(aBR, bBR);
-            Gizmos.DrawLine(aTR, bTR);
-            Gizmos.DrawLine(aTL, bTL);
+            color.a *= 0.45f;
+            DrawThickLine(aBL, bBL, color, FrustumThickness);
+            DrawThickLine(aBR, bBR, color, FrustumThickness);
+            DrawThickLine(aTR, bTR, color, FrustumThickness);
+            DrawThickLine(aTL, bTL, color, FrustumThickness);
         }
 
         /// <summary>
