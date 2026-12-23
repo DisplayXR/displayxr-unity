@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **Rig gizmos: one white frustum instead of one per eye.** `DisplayXRCamera` and `DisplayXRDisplay` drew a thin magenta frustum for every view, which was hard to read. They now draw a single volume around all views' frustums, with smooth 2 px lines that fade where scene geometry covers them. The convergence plane / virtual display outline and the comfort volume use the same line style. The eye glyphs still mark each view.
+
 ## [2.41.0] - 2026-12-14
 
 ### Changed

@@ -498,11 +498,6 @@ namespace DisplayXR
                 Gizmos.color = volFill;
                 Gizmos.DrawCube(center, size);
             }
-            if (drawOutline)
-            {
-                Gizmos.color = volWire;
-                Gizmos.DrawWireCube(center, size);
-            }
             Gizmos.matrix = Matrix4x4.identity;
             if (!drawOutline) return;
 
@@ -542,21 +537,21 @@ namespace DisplayXR
                 ipdFactor, parallaxFactor,
                 m_GizmoEyes, out bool isLive, eyeScale);
 
-            Color frustumColor = Color.magenta;
             Color eyeColor = isLive ? DisplayXRGizmoHelpers.EyeGlyphLive
                                     : DisplayXRGizmoHelpers.EyeGlyphNominal;
 
             float nearDist = cam != null ? cam.nearClipPlane : 0.3f;
             float farDist = cam != null ? cam.farClipPlane : 1000f;
 
+            // One volume around every view's frustum: a frustum per eye is hard to read.
+            DisplayXRGizmoHelpers.DrawCombinedFrustum(
+                m_GizmoEyes, count, cBL, cBR, cTR, cTL, nearDist, farDist,
+                DisplayXRGizmoHelpers.FrustumColor);
             for (int i = 0; i < count; i++)
-            {
-                Vector3 eye = m_GizmoEyes[i];
-                DisplayXRGizmoHelpers.DrawAsymmetricFrustum(
-                    eye, cBL, cBR, cTR, cTL, nearDist, farDist, frustumColor);
                 DisplayXRGizmoHelpers.DrawEyeGlyph(
-                    eye, transform.rotation, 0.05f, eyeColor);
-            }
+                    m_GizmoEyes[i], transform.rotation, 0.05f, eyeColor);
+
+            DisplayXRGizmoHelpers.DrawPlaneOutline(cBL, cBR, cTR, cTL, volWire);
         }
 #endif
     }
