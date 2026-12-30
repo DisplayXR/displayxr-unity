@@ -4805,6 +4805,110 @@ static int ps_pump_for_waiter(void)
 	return n;
 }
 
+#if !defined(__ANDROID__)
+enum PsRuntimeLoad {
+	PS_RT_OK,
+	PS_RT_FAILED,  // no manifest, or its library is missing, does not load or has no entry point
+	PS_RT_REFUSED, // the library loaded and refused the loader handshake
+};
+
+// Load the active runtime's library and get its xrGetInstanceProcAddr. Shared by the
+// session start and dxr_prov_probe_runtime (#529), so both ask the same runtime the same
+// way. Touches no session state. The library is never unloaded (see session_stop).
+static PsRuntimeLoad ps_load_runtime(const char *json_path, void **out_lib, PFN_xrGetInstanceProcAddr *out_gipa)
+{
+	char *json = ps_resolve_runtime_json(json_path);
+	if (!json) { ps_log("[DisplayXR-PROV] No runtime JSON (set XR_RUNTIME_JSON)\n"); return PS_RT_FAILED; }
+	char *lib_rel = ps_parse_library_path(json);
+	if (!lib_rel) { ps_log("[DisplayXR-PROV] library_path not found in %s\n", json); free(json); return PS_RT_FAILED; }
+	char *lib_abs = ps_resolve_library_path(json, lib_rel);
+	ps_log("[DisplayXR-PROV] runtime: %s\n", lib_abs);
+
+#ifdef _WIN32
+	HMODULE hmod = LoadLibraryExA(lib_abs, NULL, LOAD_WITH_ALTERED_SEARCH_PATH);
+	free(json); free(lib_rel); free(lib_abs);
+	if (!hmod) { ps_log("[DisplayXR-PROV] LoadLibrary failed: %lu\n", GetLastError()); return PS_RT_FAILED; }
+	*out_lib = hmod;
+
+	PFN_xrNegotiateLoaderRuntimeInterface negotiate =
+	    (PFN_xrNegotiateLoaderRuntimeInterface)GetProcAddress(hmod, "xrNegotiateLoaderRuntimeInterface");
+	if (!negotiate) { ps_log("[DisplayXR-PROV] negotiate symbol missing\n"); return PS_RT_FAILED; }
+#else
+	// dlopen mirror of the LoadLibraryExA path (lifted from the SA-era
+	// displayxr_standalone.cpp). RTLD_LOCAL keeps the runtime's symbols out of the
+	// global namespace; like Windows we never dlclose (in-process runtime threads).
+	void *hmod = dlopen(lib_abs, RTLD_LOCAL | RTLD_LAZY);
+	free(json); free(lib_rel);
+	if (!hmod) {
+		ps_log("[DisplayXR-PROV] dlopen failed: %s (%s)\n", lib_abs, dlerror());
+		free(lib_abs);
+		return PS_RT_FAILED;
+	}
+	free(lib_abs);
+	*out_lib = hmod;
+
+	PFN_xrNegotiateLoaderRuntimeInterface negotiate =
+	    (PFN_xrNegotiateLoaderRuntimeInterface)dlsym(hmod, "xrNegotiateLoaderRuntimeInterface");
+	if (!negotiate) { ps_log("[DisplayXR-PROV] negotiate symbol missing\n"); return PS_RT_FAILED; }
+#endif
+
+	XrNegotiateLoaderInfo li = {};
+	li.structType = XR_LOADER_INTERFACE_STRUCT_LOADER_INFO;
+	li.structVersion = 1;
+	li.structSize = sizeof(li);
+	li.minInterfaceVersion = 1;
+	li.maxInterfaceVersion = XR_CURRENT_LOADER_RUNTIME_VERSION;
+	li.minApiVersion = XR_MAKE_VERSION(1, 0, 0);
+	// Any 1.1.x. A runtime may compare the patch too: Meta's (1.1.63) refuses a maximum
+	// of 1.1.0 (#529).
+	li.maxApiVersion = XR_MAKE_VERSION(1, 1, 0xfff);
+	XrNegotiateRuntimeRequest rr = {};
+	rr.structType = XR_LOADER_INTERFACE_STRUCT_RUNTIME_REQUEST;
+	rr.structVersion = 1;
+	rr.structSize = sizeof(rr);
+	if (XR_FAILED(negotiate(&li, &rr)) || !rr.getInstanceProcAddr) {
+		ps_log("[DisplayXR-PROV] negotiate failed\n");
+		return PS_RT_REFUSED;
+	}
+	*out_gipa = rr.getInstanceProcAddr;
+	return PS_RT_OK;
+}
+
+int dxr_prov_probe_runtime(void)
+{
+	void *lib = NULL;
+	PFN_xrGetInstanceProcAddr gipa = NULL;
+	switch (ps_load_runtime(NULL, &lib, &gipa)) {
+	case PS_RT_OK: break;
+	case PS_RT_REFUSED: return 0; // the session start would be refused the same way
+	default: return -1;
+	}
+
+	PFN_xrVoidFunction fn = NULL;
+	gipa(XR_NULL_HANDLE, "xrEnumerateInstanceExtensionProperties", &fn);
+	if (!fn) return -1;
+	PFN_xrEnumerateInstanceExtensionProperties enum_ext = (PFN_xrEnumerateInstanceExtensionProperties)fn;
+	uint32_t count = 0;
+	if (XR_FAILED(enum_ext(NULL, 0, &count, NULL))) return -1;
+	if (count == 0) return 0;
+	XrExtensionProperties *props = (XrExtensionProperties *)calloc(count, sizeof(XrExtensionProperties));
+	if (!props) return -1;
+	for (uint32_t i = 0; i < count; i++) props[i].type = XR_TYPE_EXTENSION_PROPERTIES;
+	int found = -1;
+	if (XR_SUCCEEDED(enum_ext(NULL, count, &count, props))) {
+		found = 0;
+		for (uint32_t i = 0; i < count && !found; i++)
+			found = strcmp(props[i].extensionName, XR_DXR_DISPLAY_INFO_EXTENSION_NAME) == 0;
+	}
+	free(props);
+	ps_log("[DisplayXR-PROV] runtime probe: %u extensions, %s %s\n", count, XR_DXR_DISPLAY_INFO_EXTENSION_NAME,
+	       found == 1 ? "available" : found == 0 ? "missing" : "unknown");
+	return found;
+}
+#else
+int dxr_prov_probe_runtime(void) { return -1; } // no pre-session check on Android
+#endif // !__ANDROID__
+
 int dxr_prov_session_start(const char *runtime_json_path,
                            int backend_kind,
                            void *unity_device,
@@ -4969,58 +5073,7 @@ int dxr_prov_session_start(const char *runtime_json_path,
 	// xrCreateSession waits for it (dxr_android_surface_binding).
 	dxr_android_surface_attach();
 #else
-	char *json = ps_resolve_runtime_json(runtime_json_path);
-	if (!json) { ps_log("[DisplayXR-PROV] No runtime JSON (set XR_RUNTIME_JSON)\n"); return 0; }
-	char *lib_rel = ps_parse_library_path(json);
-	if (!lib_rel) { ps_log("[DisplayXR-PROV] library_path not found in %s\n", json); free(json); return 0; }
-	char *lib_abs = ps_resolve_library_path(json, lib_rel);
-	ps_log("[DisplayXR-PROV] runtime: %s\n", lib_abs);
-
-#ifdef _WIN32
-	HMODULE hmod = LoadLibraryExA(lib_abs, NULL, LOAD_WITH_ALTERED_SEARCH_PATH);
-	free(json); free(lib_rel); free(lib_abs);
-	if (!hmod) { ps_log("[DisplayXR-PROV] LoadLibrary failed: %lu\n", GetLastError()); return 0; }
-	s_ps.runtime_lib = hmod;
-
-	PFN_xrNegotiateLoaderRuntimeInterface negotiate =
-	    (PFN_xrNegotiateLoaderRuntimeInterface)GetProcAddress(hmod, "xrNegotiateLoaderRuntimeInterface");
-	if (!negotiate) { ps_log("[DisplayXR-PROV] negotiate symbol missing\n"); return 0; }
-#else
-	// dlopen mirror of the LoadLibraryExA path (lifted from the SA-era
-	// displayxr_standalone.cpp). RTLD_LOCAL keeps the runtime's symbols out of the
-	// global namespace; like Windows we never dlclose (in-process runtime threads).
-	void *hmod = dlopen(lib_abs, RTLD_LOCAL | RTLD_LAZY);
-	free(json); free(lib_rel);
-	if (!hmod) {
-		ps_log("[DisplayXR-PROV] dlopen failed: %s (%s)\n", lib_abs, dlerror());
-		free(lib_abs);
-		return 0;
-	}
-	free(lib_abs);
-	s_ps.runtime_lib = hmod;
-
-	PFN_xrNegotiateLoaderRuntimeInterface negotiate =
-	    (PFN_xrNegotiateLoaderRuntimeInterface)dlsym(hmod, "xrNegotiateLoaderRuntimeInterface");
-	if (!negotiate) { ps_log("[DisplayXR-PROV] negotiate symbol missing\n"); return 0; }
-#endif
-
-	XrNegotiateLoaderInfo li = {};
-	li.structType = XR_LOADER_INTERFACE_STRUCT_LOADER_INFO;
-	li.structVersion = 1;
-	li.structSize = sizeof(li);
-	li.minInterfaceVersion = 1;
-	li.maxInterfaceVersion = XR_CURRENT_LOADER_RUNTIME_VERSION;
-	li.minApiVersion = XR_MAKE_VERSION(1, 0, 0);
-	li.maxApiVersion = XR_MAKE_VERSION(1, 1, 0);
-	XrNegotiateRuntimeRequest rr = {};
-	rr.structType = XR_LOADER_INTERFACE_STRUCT_RUNTIME_REQUEST;
-	rr.structVersion = 1;
-	rr.structSize = sizeof(rr);
-	if (XR_FAILED(negotiate(&li, &rr)) || !rr.getInstanceProcAddr) {
-		ps_log("[DisplayXR-PROV] negotiate failed\n");
-		return 0;
-	}
-	s_ps.gipa = rr.getInstanceProcAddr;
+	if (ps_load_runtime(runtime_json_path, &s_ps.runtime_lib, &s_ps.gipa) != PS_RT_OK) return 0;
 #endif // !__ANDROID__ (runtime manifest + negotiate)
 
 	// --- Probe XR_DXR_view_rig before requesting it (older runtimes reject unknown) ---

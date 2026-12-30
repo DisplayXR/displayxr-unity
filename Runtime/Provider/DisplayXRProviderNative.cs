@@ -421,6 +421,15 @@ namespace DisplayXR
         static extern void dxr_prov_set_app_name_utf8(byte[] nameUtf8);
 
         /// <summary>
+        /// Can the active OpenXR runtime run DisplayXR (#529)? 1: yes. 0: no, it lacks
+        /// <c>XR_DXR_display_info</c> or refused the loader handshake. -1: unknown. Loads the
+        /// runtime's library but creates no instance. Call on the main thread before the
+        /// subsystem starts.
+        /// </summary>
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int dxr_prov_probe_runtime();
+
+        /// <summary>
         /// Set the single 3D-zone rect (client-window px) the runtime frames the
         /// Kooima 3D into (#166 Phase B). Seed BEFORE the session starts (like the
         /// hook SeedLaunchZone) so the swapchain is born zone-sized. w&lt;=0||h&lt;=0 clears.

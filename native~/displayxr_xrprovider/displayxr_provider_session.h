@@ -293,6 +293,13 @@ int dxr_prov_wants_transparent(void);
 /// session_start reset.
 DISPLAYXR_EXPORT void dxr_prov_set_app_name(const char *name_utf8);
 
+/// Can the active OpenXR runtime run DisplayXR (#529)? Loads its library, as the session
+/// start does, and looks for XR_DXR_display_info; creates no instance. 1: yes. 0: no, it
+/// lacks the extension or refused the loader handshake, so a session cannot start.
+/// -1: unknown (no manifest, the library did not load, or Android). Main thread, before
+/// the subsystem starts and after DXR_D3D_FORCE_GPU is set: the library stays loaded.
+DISPLAYXR_EXPORT int dxr_prov_probe_runtime(void);
+
 /// Set the single 3D-zone rect (client-window px, top-left origin) the runtime
 /// frames the Kooima 3D into (#166 Phase B). The locate chains XrDisplayZoneDXR in
 /// front of the view-rig and submit chains the same zone on the projection layer;

@@ -326,8 +326,8 @@ namespace DisplayXR
             // whole request when we can prove no runtime is resolvable, so the app falls back
             // to an ordinary visible window instead. Gated on ProbeSupported so a platform
             // with no managed probe (where IsInstalled is always false) does not wrongly
-            // skip. Cannot detect a present-but-non-DisplayXR runtime here — that path is
-            // covered by the native revert in #296.
+            // skip. Cannot detect a present-but-non-DisplayXR runtime here: the loader does,
+            // and takes the request back (WithdrawTransparentSession, #529).
             if (DisplayXRRuntime.ProbeSupported && !DisplayXRRuntime.IsInstalled)
             {
                 Debug.LogWarning("[DisplayXR] RequestTransparentSession: no OpenXR runtime resolvable " +
@@ -355,6 +355,18 @@ namespace DisplayXR
             // bootstrap) AND flips the provider's transparent flag.
             DisplayXRProvider.RequestTransparentBackground(true);
 #endif
+        }
+
+        /// <summary>
+        /// (#529) Take back <see cref="RequestTransparentSession"/> when the loader declines
+        /// after it: no overlay will come, so show Unity's window again, which the request
+        /// hid (#277). Without this it stays hidden until the native 20 s backstop.
+        /// </summary>
+        internal static void WithdrawTransparentSession()
+        {
+            if (!DisplayXRProvider.s_TransparentBackgroundRequested) return;
+            DisplayXRNative.displayxr_set_transparent_background(0);
+            DisplayXRProvider.RequestTransparentBackground(false);
         }
 
         /// <summary>

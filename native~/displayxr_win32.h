@@ -23,6 +23,11 @@ void *displayxr_get_app_main_view(void);
 /// already cloaked; overlay birth re-cloaks as the backstop.
 void displayxr_precloak_unity_main_window(void);
 
+/// (#529) Undo the pre-cloak: show Unity's main window where it was. For an app that
+/// asked for a transparent session and then gets none, so no overlay will take over.
+/// No-op if not pre-cloaked or once an overlay exists. Main thread.
+void displayxr_revert_precloak(void);
+
 /// (startup curtain) Note that the app delivered a frame. Raises the curtain once
 /// the app has paced DXR_CURTAIN_STEADY_FRAMES consecutive frames evenly, or when
 /// DXR_AVATAR_CURTAIN_MS elapses. No-op once the curtain is up, or if disabled with

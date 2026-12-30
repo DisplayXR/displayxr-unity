@@ -49,10 +49,9 @@ namespace DisplayXR
         /// <para>
         /// It does not (and cannot, pre-instance) verify that the resolved runtime is a
         /// DisplayXR one advertising <c>XR_DXR_view_rig</c> — a machine whose active
-        /// OpenXR runtime is some other vendor's reports <c>true</c> here and then fails
-        /// at session start. That is the same blind spot the native resolver has; the
-        /// value of this API is the common case, where "no runtime record at all" is
-        /// exactly the field failure it guards against.
+        /// OpenXR runtime is some other vendor's reports <c>true</c> here. The XR loader
+        /// checks that itself, declines and runs the app in 2D (#529). The value of this API
+        /// is the common case, "no runtime record at all".
         /// </para>
         /// Result is cached on first use — a runtime installed mid-process is not picked up.
         /// </summary>

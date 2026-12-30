@@ -82,7 +82,7 @@ namespace DisplayXR
 
         /// <summary>
         /// True while DisplayXR has given up for this run and Unity renders in 2D: the loader
-        /// declined in <see cref="Initialize"/> (no runtime, no native plug-in, an editor
+        /// declined in <see cref="Initialize"/> (no DisplayXR runtime, no native plug-in, an editor
         /// setup the provider cannot run in) or <see cref="StopAfterSessionEnded"/> stopped
         /// the subsystem after the session ended. A plain Stop → Start, such as the editor's
         /// dock / undock switch, leaves it alone. Cleared once a session runs again (an app
@@ -224,6 +224,23 @@ namespace DisplayXR
             // refuses to start on. Default (Auto) is a no-op on single-GPU boxes and on
             // the ordinary discrete path.
             DisplayXRGpuPreference.Apply();
+
+            // Another vendor's runtime is active (#529): its session could never start, and
+            // the app would stay on the 3D path without 3D. Decline as for no runtime. After
+            // Apply(), because the check loads the runtime's library. Only a clear "no"
+            // declines; a native plug-in older than this export goes on as before.
+            int probe = -1;
+            try { probe = DisplayXRProviderNative.dxr_prov_probe_runtime(); }
+            catch (System.EntryPointNotFoundException) { }
+            if (probe == 0)
+            {
+                Debug.LogWarning("[DisplayXR] The active OpenXR runtime is not DisplayXR (" +
+                    DisplayXRRuntime.ResolvedManifestPath + ") — XR disabled, running as a standard " +
+                    "2D application. (Make DisplayXR the active OpenXR runtime for 3D; set " +
+                    "XR_RUNTIME_JSON to override.)");
+                DisplayXRTransparentOverlay.WithdrawTransparentSession();
+                return false;
+            }
 
             // Send the app's own name to xrCreateInstance (#525), as the Unreal plug-in sends
             // its project name. A native plug-in older than this export keeps the fixed name.
