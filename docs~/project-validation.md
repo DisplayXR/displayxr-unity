@@ -265,8 +265,9 @@ are about the editor machine or the installed packages and do not depend on it.
   player on any machine without the runtime. With a runtime but no 3D panel, the runtime
   falls back to a simulated display.
 - **Limits:** it is about the editor's machine, not the target device. It does not check
-  that the resolved runtime is a DisplayXR one. The answer is read once per editor session,
-  so restart the editor after installing. There is no probe on Android.
+  that the resolved runtime is a DisplayXR one; the loader does, when the app starts. The
+  answer is read once per editor session, so restart the editor after installing. There is
+  no probe on Android.
 - **Source of truth:** `DisplayXRRuntime.IsInstalled`; `DisplayXRDisplayLoader.Initialize`
   declines on the same probe.
 - **Button:** opens the runtime's releases page.

@@ -3026,6 +3026,14 @@ displayxr_precloak_unity_main_window(void)
 		      early_cloak_backstop_ms(), dxr_since_process_start_ms());
 }
 
+void
+displayxr_revert_precloak(void)
+{
+	if (s_overlay_hwnd != NULL && IsWindow(s_overlay_hwnd))
+		return;
+	early_cloak_revert("transparent request withdrawn");
+}
+
 static uint64_t
 curtain_now_ms(void)
 {

@@ -10,6 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - **Rig gizmos: one white frustum instead of one per eye.** `DisplayXRCamera` and `DisplayXRDisplay` drew a thin magenta frustum for every view, which was hard to read. They now draw a single volume around all views' frustums, with smooth 2 px lines that fade where scene geometry covers them. The convergence plane / virtual display outline and the comfort volume use the same line style. The eye glyphs still mark each view.
 
+### Fixed
+- **No proper 2D fallback when another vendor's OpenXR runtime is active (#529).** The XR loader declined only when no runtime was installed, so with, for example, Meta's runtime active it reported success, the session failed later, and a `DisplayXRDisplay` camera stayed on its virtual display plane, inside the content. The loader now loads the active runtime's library, looks for `XR_DXR_display_info`, and declines with a log line that names the runtime when the extension is missing or the runtime refuses the loader handshake. The app then runs in 2D like on a machine without a runtime, and a transparent app's window is shown again at once. If the check cannot run, nothing changes. The provider now accepts any OpenXR 1.1.x runtime in the handshake: it allowed 1.1.0 at most, which Meta's runtime refuses. New native export `dxr_prov_probe_runtime`; with an older native binary the loader goes on as before. Android is unchanged.
+
 ## [2.41.0] - 2026-12-14
 
 ### Changed
